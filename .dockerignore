@@ -1,0 +1,11 @@
+node_modules
+.git
+.env
+.env.*
+!.env.example
+dist
+coverage
+.DS_Store
+.local
+*.log
+ledgerpay.code-workspace

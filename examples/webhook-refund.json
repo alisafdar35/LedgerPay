@@ -1,0 +1,9 @@
+{
+  "eventId": "example-refund-event-1",
+  "type": "payment.refunded",
+  "providerReference": "replace-with-returned-providerReference",
+  "amountMinor": 3000,
+  "currency": "NGN",
+  "occurredAt": "2026-01-15T13:00:00.000Z",
+  "refundId": "example-refund-1"
+}

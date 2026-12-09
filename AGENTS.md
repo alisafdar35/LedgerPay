@@ -1,0 +1,3 @@
+# Repository engineering rules
+
+Use Node 22 and strict TypeScript. Money is BIGINT/BigInt; HTTP inputs are positive safe integers and outputs decimal strings. Preserve immutable double-entry records. All wallet postings lock wallet rows in sorted order and read balances in a separate statement. All transaction queries use their checked-out client. Never retry an unknown commit outcome. Integration tests require an explicitly isolated database named with the `_test` suffix. Do not weaken assertions to hide financial errors. Run lint, formatting, typecheck, tests and build after relevant changes. Keep mock credentials local-only and never claim production readiness.

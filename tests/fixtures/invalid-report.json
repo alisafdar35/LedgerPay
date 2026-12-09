@@ -1,0 +1,5 @@
+{
+  "payments": [
+    { "providerReference": "bad", "amountMinor": -1, "currency": "EUR", "succeededAt": "yesterday" }
+  ]
+}

@@ -1,0 +1,28 @@
+{
+  "payments": [
+    {
+      "providerReference": "demo-match",
+      "amountMinor": 10000,
+      "currency": "NGN",
+      "succeededAt": "2026-01-15T12:00:00.000Z"
+    },
+    {
+      "providerReference": "demo-provider-only",
+      "amountMinor": 3000,
+      "currency": "NGN",
+      "succeededAt": "2026-01-15T13:00:00.000Z"
+    },
+    {
+      "providerReference": "demo-amount",
+      "amountMinor": 6000,
+      "currency": "NGN",
+      "succeededAt": "2026-01-15T14:00:00.000Z"
+    },
+    {
+      "providerReference": "demo-currency",
+      "amountMinor": 8000,
+      "currency": "USD",
+      "succeededAt": "2026-01-15T15:00:00.000Z"
+    }
+  ]
+}

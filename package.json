@@ -1,0 +1,54 @@
+{
+  "name": "ledgerpay",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Ledger-backed wallet and mock payments assessment",
+  "engines": {
+    "node": ">=22 <23"
+  },
+  "scripts": {
+    "dev": "node --env-file-if-exists=.env --import tsx --watch src/server.ts",
+    "start": "node --env-file-if-exists=.env dist/server.js",
+    "worker": "node --env-file-if-exists=.env --import tsx src/workers/main.ts",
+    "worker:start": "node --env-file-if-exists=.env dist/workers/main.js",
+    "db:migrate": "node --env-file-if-exists=.env --import tsx src/scripts/migrate.ts",
+    "db:seed": "node --env-file-if-exists=.env --import tsx src/scripts/seed.ts",
+    "reconcile": "node --env-file-if-exists=.env --import tsx src/scripts/reconcile.ts",
+    "webhook:sign": "node --env-file-if-exists=.env --import tsx src/scripts/sign.ts",
+    "test": "node --env-file-if-exists=.env node_modules/jest/bin/jest.js --runInBand",
+    "test:coverage": "node --env-file-if-exists=.env node_modules/jest/bin/jest.js --runInBand --coverage",
+    "lint": "eslint .",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "typecheck": "tsc --noEmit && tsc -p tsconfig.test.json --noEmit",
+    "build": "tsc && node -e \"require('node:fs').cpSync('src/database/migrations','dist/database/migrations',{recursive:true})\"",
+    "db:seed:reconciliation": "node --env-file-if-exists=.env --import tsx src/scripts/seed-reconciliation.ts"
+  },
+  "dependencies": {
+    "express": "^5.3.0",
+    "helmet": "^9.0.0",
+    "pg": "^8.23.1",
+    "pino": "^10.4.0",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "@types/express": "^5.0.6",
+    "@types/jest": "^30.0.0",
+    "@types/node": "^22.20.7",
+    "@types/pg": "^8.23.1",
+    "@types/supertest": "^7.2.1",
+    "eslint": "^10.16.0",
+    "jest": "^30.5.2",
+    "prettier": "^3.10.2",
+    "supertest": "^7.3.2",
+    "ts-jest": "^29.4.15",
+    "tsx": "^4.23.15",
+    "typescript": "^5.9.3",
+    "typescript-eslint": "^8.75.0"
+  },
+  "overrides": {
+    "glob": "^15.0.3",
+    "minimatch": "^11.0.12"
+  }
+}

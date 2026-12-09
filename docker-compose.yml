@@ -1,0 +1,66 @@
+x-app: &app
+  build: .
+  init: true
+  environment: &environment
+    DATABASE_URL: postgresql://ledgerpay:local-only-password@postgres:5432/ledgerpay
+    WEBHOOK_SECRET: ${WEBHOOK_SECRET:-local-only-webhook-secret-change-me}
+    LOG_LEVEL: info
+  stop_grace_period: 30s
+services:
+  postgres:
+    image: postgres:16-bookworm
+    environment:
+      POSTGRES_USER: ledgerpay
+      POSTGRES_PASSWORD: local-only-password
+      POSTGRES_DB: ledgerpay
+    ports:
+      - '127.0.0.1:5432:5432'
+    volumes:
+      - ledgerpay-data:/var/lib/postgresql/data
+      - ./docker/init-test.sql:/docker-entrypoint-initdb.d/010-test.sql:ro
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U ledgerpay -d ledgerpay']
+      interval: 2s
+      timeout: 3s
+      retries: 20
+  migrate:
+    <<: *app
+    command: ['node', 'dist/scripts/migrate.js']
+    depends_on:
+      postgres:
+        condition: service_healthy
+  seed:
+    <<: *app
+    environment:
+      <<: *environment
+      NODE_ENV: development
+    command: ['node', 'dist/scripts/seed.js']
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+  api:
+    <<: *app
+    ports:
+      - '127.0.0.1:3000:3000'
+    depends_on:
+      seed:
+        condition: service_completed_successfully
+    healthcheck:
+      test:
+        [
+          'CMD',
+          'node',
+          '-e',
+          "fetch('http://127.0.0.1:3000/ready').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))",
+        ]
+      interval: 5s
+      timeout: 4s
+      retries: 10
+  worker:
+    <<: *app
+    command: ['node', 'dist/workers/main.js']
+    depends_on:
+      seed:
+        condition: service_completed_successfully
+volumes:
+  ledgerpay-data:
