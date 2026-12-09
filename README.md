@@ -23,6 +23,8 @@ npm run dev
 npm run worker
 ```
 
+If the full Compose stack is already running, `docker compose stop api worker` frees port 3000 for local Node development.
+
 A native PostgreSQL server also works: create `ledgerpay` and the separate `ledgerpay_test` databases and set connection URLs in `.env`. Node 22 is required. `DATABASE_URL` is mandatory; API/worker additionally require `WEBHOOK_SECRET` (at least 24 characters). `PORT=3000`, `LOG_LEVEL=info`, `WORKER_POLL_MS=1000` have defaults. Migrations serialize with an advisory lock and reject changed applied SQL checksums. The seed refuses production mode, is safe to repeat and posts 100000 minor units per example wallet through the ledger.
 
 | User    | ID                                     | Currency |

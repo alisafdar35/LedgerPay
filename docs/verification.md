@@ -1,6 +1,6 @@
 # Verification evidence
 
-Local verification performed on **2026-12-09 (Asia/Karachi)** with Node **22.23.2**, TypeScript **5.9.3**, npm **10.9.8** and real PostgreSQL **16.15** on macOS. Results describe executed local checks; they do not claim a hosted GitHub Actions run or a production deployment.
+Local verification performed on **2026-12-09 (Asia/Karachi)** with Node **22.23.2**, TypeScript **5.9.3**, npm **10.9.8** and real PostgreSQL **16.15** natively on macOS and **16.16** in Compose. The application containers run Node **22.24.0**. Results describe executed local checks; they do not claim a hosted GitHub Actions run or a production deployment.
 
 | Check                                                                                         | Actual result                                                                                                                                                                                              |
 | --------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -25,14 +25,14 @@ Local verification performed on **2026-12-09 (Asia/Karachi)** with Node **22.23.
 | Reconciliation fixture + CLI demo                                                             | Passed: 4 internal/4 provider payments, one discrepancy in each missing/amount/currency category, expected exit **1**                                                                                      |
 | Reconciliation CLI exit codes                                                                 | Tests verified **0** for match, **1** for discrepancies, **2** for invalid date/file/report                                                                                                                |
 | GitHub Actions                                                                                | Workflow supplied; **not executed on GitHub**                                                                                                                                                              |
-| Docker build and full Compose startup                                                         | **Not yet verified**: base image downloads did not complete during the local verification window. See container limitation below.                                                                          |
+| Docker build and full Compose startup                                                         | **Passed**: images built, PostgreSQL/API healthy, migration and seed exited 0, worker running; API/worker user ID 1000. Docker HTTP payment smoke and graceful stop/restart passed.                        |
 
 ## Measured coverage
 
 | Metric     | Coverage   |
 | ---------- | ---------- |
-| Statements | **97.95%** |
-| Branches   | **95.30%** |
+| Statements | **97.75%** |
+| Branches   | **94.83%** |
 | Functions  | **97.50%** |
 | Lines      | **98.48%** |
 
@@ -52,12 +52,10 @@ Initial audit findings were in development tooling's glob/minimatch dependency t
 
 ## Current local environment and reproduction
 
-An ignored `.env` is configured for the temporary development/test PostgreSQL server at `127.0.0.1:55432`, with a public local-only mock webhook secret. The original workspace configuration remains untouched. The API and worker smoke processes were shut down cleanly.
+An ignored `.env` now uses the running Compose PostgreSQL database at `127.0.0.1:5432`, matching `.env.example`. The original workspace configuration remains untouched. The API is available at http://localhost:3000; the independent worker is running. Both native and container PostgreSQL integration runs passed all 78 tests.
 
 ```sh
-npm run dev
-# In another terminal:
-npm run worker
+docker compose up --build -d
 # Checks use the dedicated ledgerpay_test database from .env:
 npm test
 npm run test:coverage
@@ -68,7 +66,7 @@ npm run build
 npm audit
 ```
 
-The native verification cluster is stored outside the repository at `/tmp/ledgerpay-pg`. Stop it with `pg_ctl -D /tmp/ledgerpay-pg stop`. If retained, restart it with:
+The temporary native verification cluster at `/tmp/ledgerpay-pg` was shut down after successful container verification. It is not needed to use the current stack. If retained, it can be restarted on its separate port with:
 
 ```sh
 pg_ctl -D /tmp/ledgerpay-pg -l /tmp/ledgerpay-pg.log -o '-p 55432 -h 127.0.0.1' start
@@ -76,9 +74,9 @@ pg_ctl -D /tmp/ledgerpay-pg -l /tmp/ledgerpay-pg.log -o '-p 55432 -h 127.0.0.1' 
 
 For a clean reviewer setup, follow the README and `.env.example`; they use Compose's local port 5432. The native cluster is only local verification data, not a required deliverable.
 
-## Container limitation and remaining scope
+## Container verification and remaining scope
 
-Docker Desktop was initially stopped and was started successfully. Compose configuration validation passed. `docker compose up --build -d` was attempted, but Docker Hub base image downloads remained incomplete; alternate public mirror pulls also did not finish during verification. No application container startup result is claimed. To complete this check on a working image-download connection:
+Docker Desktop was initially stopped and was started successfully. Slow base-image downloads eventually completed. Full Compose build/startup passed; the final source was rebuilt after implementation changes. PostgreSQL and API health checks passed, migration and seed jobs exited 0, and both API and worker ran as non-root user 1000. A real HTTP smoke verified pending top-ups, signed success/refund ingestion, independent worker posting, exact transfer response replay and rejection of fractional numeric tokens. Both containers exited 0 when stopped and restarted successfully. Reproduce with:
 
 ```sh
 docker compose up --build -d
@@ -87,4 +85,4 @@ curl --fail http://localhost:3000/ready
 docker compose logs migrate seed api worker
 ```
 
-The native PostgreSQL integration and compiled HTTP checks passed independently of Docker. Hosted CI, container runtime behavior, production load/resilience testing, real provider integration, authentication and production financial/security review remain unverified or outside scope as explicitly documented in the README and architecture.
+Native and Compose PostgreSQL integration and compiled HTTP checks passed. Hosted CI has not been executed. Production load/resilience testing, real provider integration, authentication and formal financial/security review remain unverified or outside scope as explicitly documented in the README and architecture.
