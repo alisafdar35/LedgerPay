@@ -34,4 +34,19 @@ Open the run's job to inspect each named check and download its coverage artifac
 
 ## Verification record
 
-Hosted execution is pending the initial push. This section will record the actual GitHub run and conclusion after it completes. The prepared workflow has passed local `actionlint` validation; local application verification is recorded separately in [verification.md](verification.md).
+Verified **2026-12-10 (Asia/Karachi)**: the [passing hosted run](https://github.com/alisafdar35/LedgerPay/actions/runs/48397483412) completed successfully for commit `3eec83281f94f595a65361effff08993ee0955df` in the private repository. The job completed in **1 minute 19 seconds**, including service startup and cleanup.
+
+Actual hosted runtime: **Ubuntu 26.04.1**, Node **22.23.5**, npm **10.9.9**, PostgreSQL **16.16**. All named checks passed: lockfile installation, migrations, lint, formatting, source/test types, coverage tests, production build, both dependency audits and artifact upload. Both audits reported **0 vulnerabilities**.
+
+Downloaded artifact `coverage-48397483412-1` and independently parsed its results:
+
+| Hosted evidence       | Actual result                                                                 |
+| --------------------- | ----------------------------------------------------------------------------- |
+| Jest                  | **109 passed, 0 failed, 0 skipped; 7 suites**                                 |
+| Line coverage         | **98.56%** (481/488)                                                          |
+| Statement coverage    | **97.88%** (508/519)                                                          |
+| Function coverage     | **97.64%** (83/85)                                                            |
+| Branch coverage       | **95.31%** (224/235)                                                          |
+| Coverage/test reports | Artifact upload and authenticated download succeeded; retention is seven days |
+
+The workflow also passed local **actionlint 1.7.12**. No application fix was required to make the first hosted run pass. Local application, Docker and Postman results remain in [verification.md](verification.md). This record identifies the verified application commit; later documentation-only commits trigger the same workflow automatically. GitHub Actions does not constitute production deployment, load testing or human financial/security certification.

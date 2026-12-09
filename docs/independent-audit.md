@@ -4,6 +4,10 @@ Audit completed **2026-12-10, Asia/Karachi**, against the original assessment su
 
 **Verdict: passes the implemented assessment requirements after the fixes below, subject to the explicit limitations.** No Critical or High defect was established. Four Medium and three Low findings were fixed or materially hardened. This does not establish the absence of other defects or production readiness.
 
+## Hosted CI follow-up
+
+After the original local review, the user authorized private publication to [alisafdar35/LedgerPay](https://github.com/alisafdar35/LedgerPay). On **2026-12-10 (Asia/Karachi)**, the [passing hosted run](https://github.com/alisafdar35/LedgerPay/actions/runs/48397483412) for `3eec83281f94f595a65361effff08993ee0955df` passed all steps. Downloaded artifacts confirm **109 passed, 0 failed, 0 skipped**, seven suites, and the same measured coverage below. Both dependency audits reported zero vulnerabilities. [Execution evidence](github-actions.md) records the actual Ubuntu/Node/PostgreSQL versions and artifact. The earlier hosted-CI limitation is resolved; no production application deployment or human certification is implied.
+
 ## Scope and method
 
 Reviewed application modules, every financial posting path, SQL migrations and seed, HTTP middleware, provider, worker, scripts, tests, dependency/configuration files, Docker/CI and documentation. Checked the original assessment's 30 sections against source and actual behavior; the detailed mapping remains in [assessment-checklist.md](assessment-checklist.md).
@@ -112,7 +116,7 @@ The original transfer/transaction/ledger components did not need a stylistic rew
 
 ## Actual final verification
 
-Host: Node 22.23.2, npm 10.9.8, TypeScript 5.9.3. Final integration runs used real Compose PostgreSQL 16.16. Container runtime: Node 22.24.0. All results below were executed locally; hosted CI was not run.
+Host: Node 22.23.2, npm 10.9.8, TypeScript 5.9.3. Final integration runs used real Compose PostgreSQL 16.16. Container runtime: Node 22.24.0. The table below records the local audit checks; the hosted follow-up above independently passed afterward.
 
 | Check                      | Actual result                                                                                                                                                                                                    |
 | -------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -129,7 +133,7 @@ Host: Node 22.23.2, npm 10.9.8, TypeScript 5.9.3. Final integration runs used re
 | Reconciliation fixture/CLI | One each missing internally, missing from provider, amount mismatch and currency mismatch; expected exit **1**                                                                                                   |
 | Post-smoke invariants      | Zero negative wallets, negative receivables, refund-total discrepancies, incomplete keys or accounting-equation violations                                                                                       |
 | Durability/shutdown        | Scratch PostgreSQL fsync, synchronous_commit and full_page_writes all on; API/worker SIGTERM exit 0; restart retained all 15 scratch ledger entries                                                              |
-| Repository hygiene         | `.env`/private-key files are not tracked; workspace preserved; no remote push or external deployment                                                                                                             |
+| Repository hygiene         | `.env`/private-key files are not tracked; workspace preserved; subsequently published privately at the user's request; no external application deployment                                                        |
 
 Coverage excludes command entrypoints, server startup and worker main; CLI/subprocess/container checks exercise those separately. Counts describe this recorded run, not a coverage-based certification. The fresh audit project used host ports 55433/13101 and its own volume, separate from the user's 5432/3000 development project. Its disposable volume was removed after verification; the updated development stack remains running. Ignored runtime logs and coverage are regenerable, not required application artifacts.
 
@@ -164,15 +168,15 @@ PASS means the relevant implementation and local evidence meet the section withi
 | 23. Logging/observability       | PASS within scope    | Safe structured correlation/outcome logs and health endpoints; metrics/alerts documented as future work.                                                                                             |
 | 24. README                      | PASS                 | Setup, scripts, signing, transfers, refunds/recovery and fixture/reconcile commands independently exercised.                                                                                         |
 | 25. Production improvements     | REVIEWED             | Required future controls documented; not claimed implemented.                                                                                                                                        |
-| 26. GitHub Actions              | LIMITED              | Workflow reviewed and local corresponding commands passed; no hosted execution or remote push.                                                                                                       |
+| 26. GitHub Actions              | PASS                 | Hosted workflow passed all steps and downloaded artifact verifies 109 tests; [run](https://github.com/alisafdar35/LedgerPay/actions/runs/48397483412).                                               |
 | 27. Code quality                | PASS                 | Strict source/test compilation, lint and focused source review; existing sound components preserved.                                                                                                 |
 | 28. Acceptance checklist        | PASS                 | Detailed requirement/location/evidence/limit mapping updated with this audit.                                                                                                                        |
 | 29. Independent review          | PASS as agent review | Baseline regressions, fixes and reruns recorded here; no independent human certification.                                                                                                            |
-| 30. Deliverables/summary        | PASS locally         | Source, migrations, seeds, API, worker, mock, CLI, tests, Docker, OpenAPI, README, architecture, CI and reports supplied.                                                                            |
+| 30. Deliverables/summary        | PASS                 | Source, migrations, seeds, API, worker, mock, CLI, tests, Docker, OpenAPI, README, architecture, CI and reports supplied locally and in the private GitHub repository.                               |
 
 ## Remaining limits and submission readiness
 
-The technical submission checklist items have local evidence as mapped above. Hosted CI needs a real run after an authorized remote push. The checklist item about explaining every decision in an interview is a human exercise and cannot be certified by tests or this agent. The earlier planning sequence is historical evidence rather than a runtime guarantee.
+The technical submission checklist items have local evidence as mapped above. Hosted CI has now passed after the authorized private push; see the [run](https://github.com/alisafdar35/LedgerPay/actions/runs/48397483412). The checklist item about explaining every decision in an interview is a human exercise and cannot be certified by tests or this agent. The earlier planning sequence is historical evidence rather than a runtime guarantee.
 
 Authentication/authorization and real provider integration are intentionally outside this assessment. Production still requires least-privilege runtime/migration roles, TLS and secret rotation, signed delivery-time replay policy, operational requeue/dead-letter tools, monitoring/alerts, HA/backups/PITR, approved debt collection/restriction policy, fraud limits, refund reconciliation, load/resilience testing and independent financial/security review. No regulatory, PCI, bank settlement or production durability certification is implied.
 
