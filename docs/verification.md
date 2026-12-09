@@ -1,5 +1,7 @@
 # Verification evidence
 
+Latest follow-up: [actual desktop verification and financial recheck](final-recheck.md), **117 passing tests across nine suites**, plus the rendered Postman Visualization. The 109-test figures below describe the earlier independently executed audit and hosted runs.
+
 Final independent verification: **2026-12-10 (Asia/Karachi)**. Host Node **22.23.2**, npm **10.9.8**, TypeScript **5.9.3**; final tests used real Compose PostgreSQL **16.16**. Application containers use Node **22.24.0**. The findings, original-version regression results, all 30 assessment verdicts and limitations are in [independent-audit.md](independent-audit.md). This record supersedes the earlier 78-test verification totals.
 
 | Executed check                                                                                | Actual result                                                                                                                                                                                                                  |
@@ -72,7 +74,7 @@ Follow the README for signing and reconciliation demonstrations. The fixture com
 
 The existing patched glob/minimatch overrides remain; this audit changed only the package engine floor to Node 22.13+, without changing the dependency graph. Full and production-only audit results were clean at verification time; future advisories may change that result. No advisories were suppressed.
 
-The repository has now been published privately and hosted CI passed as recorded below. No external application deployment, production load/resilience result or human interview readiness is claimed. Authentication, real provider integration, production roles, monitoring/operations and formal financial/security review remain documented production work. See the audit report for precise writer-protocol, privileged-database, terminal-event and historical-data limits.
+The repository has now been published privately and hosted CI passed as recorded below. No external application deployment or production load/resilience result is claimed. Authentication, real provider integration, production roles, monitoring/operations and formal financial/security review remain documented production work. See the audit report for precise writer-protocol, privileged-database, terminal-event and historical-data limits.
 
 ## Postman simulation addendum
 
@@ -84,4 +86,4 @@ The application suite was rerun: **109 passed, 0 failed**, seven suites (21.57 s
 
 On **2026-12-10 (Asia/Karachi)**, the user authorized creation of private repository [alisafdar35/LedgerPay](https://github.com/alisafdar35/LedgerPay). Commit `3eec83281f94f595a65361effff08993ee0955df` was pushed to `main`, and the [passing hosted run](https://github.com/alisafdar35/LedgerPay/actions/runs/48397483412) completed successfully. The authenticated GitHub CLI confirmed the repository is private and `main` is the default branch.
 
-The hosted Ubuntu 26.04.1 job used Node 22.23.5/npm 10.9.9 with PostgreSQL 16.16. Every named check passed, including fresh installation, migrations, lint/format/types, tests, build, full/production audits and artifact upload. Downloaded the actual artifact and verified **109 passed, 0 failed, 0 skipped**, seven suites, and **98.56% line / 97.88% statement / 97.64% function / 95.31% branch** coverage. Both audits reported **0 vulnerabilities**. See [GitHub Actions evidence](github-actions.md) for the artifact and runtime details. The previous unexecuted-hosted-CI limitation is resolved; production deployment and human interview readiness remain separate.
+The hosted Ubuntu 26.04.1 job used Node 22.23.5/npm 10.9.9 with PostgreSQL 16.16. Every named check passed, including fresh installation, migrations, lint/format/types, tests, build, full/production audits and artifact upload. Downloaded the actual artifact and verified **109 passed, 0 failed, 0 skipped**, seven suites, and **98.56% line / 97.88% statement / 97.64% function / 95.31% branch** coverage. Both audits reported **0 vulnerabilities**. See [GitHub Actions evidence](github-actions.md) for the artifact and runtime details. The previous unexecuted-hosted-CI limitation is resolved; production deployment remains separate.

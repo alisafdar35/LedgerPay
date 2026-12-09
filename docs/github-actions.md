@@ -32,7 +32,7 @@ gh run watch RUN_ID --repo alisafdar35/LedgerPay --exit-status
 
 Open the run's job to inspect each named check and download its coverage artifact. A failed audit or test must be investigated; do not suppress it just to obtain a green status.
 
-## Verification record
+## Initial hosted verification record
 
 Verified **2026-12-10 (Asia/Karachi)**: the [passing hosted run](https://github.com/alisafdar35/LedgerPay/actions/runs/48397483412) completed successfully for commit `3eec83281f94f595a65361effff08993ee0955df` in the private repository. The job completed in **1 minute 19 seconds**, including service startup and cleanup.
 
@@ -50,3 +50,5 @@ Downloaded artifact `coverage-48397483412-1` and independently parsed its result
 | Coverage/test reports | Artifact upload and authenticated download succeeded; retention is seven days |
 
 The workflow also passed local **actionlint 1.7.12**. No application fix was required to make the first hosted run pass. Local application, Docker and Postman results remain in [verification.md](verification.md). This record identifies the verified application commit; later documentation-only commits trigger the same workflow automatically. GitHub Actions does not constitute production deployment, load testing or human financial/security certification.
+
+The later [desktop/client follow-up](final-recheck.md) expands the local suite to **117 tests**, nine suites. The **109-test** artifact above remains the historical result for its explicit application commit. Current follow-up runs are visible on the [workflow page](https://github.com/alisafdar35/LedgerPay/actions/workflows/ci.yml).

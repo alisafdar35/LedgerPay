@@ -2,7 +2,11 @@
 
 Audit completed **2026-12-10, Asia/Karachi**, against the original assessment supplied with this repository. Baseline: commit `9374177526a97a835e34778465210238b70d2d14`.
 
-**Verdict: passes the implemented assessment requirements after the fixes below, subject to the explicit limitations.** No Critical or High defect was established. Four Medium and three Low findings were fixed or materially hardened. This does not establish the absence of other defects or production readiness.
+**Verdict: passes the implemented assessment requirements after the fixes below, subject to the explicit limitations.** No Critical or High defect was established. The initial review fixed or materially hardened four Medium and three Low findings. A later [desktop/client recovery follow-up](final-recheck.md) fixed an additional Medium finding (A08); across both reviews this is five Medium and three Low findings. This does not establish the absence of other defects or production readiness.
+
+## Desktop follow-up
+
+The [follow-up report](final-recheck.md) records an actual Postman 12.40.2 desktop run and rendered Visualization, the A08 client recovery fix, seven collection regressions, a mixed workload with four PostgreSQL worker connections, and **117 passing tests**. Historical 109-test totals below remain records of their executed versions.
 
 ## Hosted CI follow-up
 
@@ -18,15 +22,16 @@ To check causality, the final 25-test adversarial suite was copied into a detach
 
 ## Findings and disposition
 
-| ID  | Severity | Finding                                                                                              | Disposition                                    |
-| --- | -------- | ---------------------------------------------------------------------------------------------------- | ---------------------------------------------- |
-| A01 | Medium   | Provider timestamp precision could change UTC reconciliation membership and hide changed event facts | Fixed                                          |
-| A02 | Medium   | Invalid text encoding and database-incompatible identifiers crossed the input boundary               | Fixed; persisted events also revalidated       |
-| A03 | Medium   | Mutable wallet/account attribution weakened otherwise immutable ledger history                       | Fixed with migration 003                       |
-| A04 | Medium   | Duplicate events for one busy payment could hide unrelated work in the candidate window              | Fixed by selecting distinct payment candidates |
-| A05 | Low      | Fixture utility could announce readiness before another worker committed its payments                | Fixed                                          |
-| A06 | Low      | Declared Node minimum was below the tooling's supported version                                      | Fixed                                          |
-| A07 | Low      | Concurrency test synchronization and crash evidence were insufficiently specific                     | Hardened and extended                          |
+| ID  | Severity | Finding                                                                                              | Disposition                                      |
+| --- | -------- | ---------------------------------------------------------------------------------------------------- | ------------------------------------------------ |
+| A01 | Medium   | Provider timestamp precision could change UTC reconciliation membership and hide changed event facts | Fixed                                            |
+| A02 | Medium   | Invalid text encoding and database-incompatible identifiers crossed the input boundary               | Fixed; persisted events also revalidated         |
+| A03 | Medium   | Mutable wallet/account attribution weakened otherwise immutable ledger history                       | Fixed with migration 003                         |
+| A04 | Medium   | Duplicate events for one busy payment could hide unrelated work in the candidate window              | Fixed by selecting distinct payment candidates   |
+| A05 | Low      | Fixture utility could announce readiness before another worker committed its payments                | Fixed                                            |
+| A06 | Low      | Declared Node minimum was below the tooling's supported version                                      | Fixed                                            |
+| A07 | Low      | Concurrency test synchronization and crash evidence were insufficiently specific                     | Hardened and extended                            |
+| A08 | Medium   | Restarting the demo discarded retained financial recovery context; expired polls resisted retry      | Fixed in desktop follow-up; see final-recheck.md |
 
 ### A01 — timestamp identity and UTC boundary integrity
 
@@ -176,7 +181,7 @@ PASS means the relevant implementation and local evidence meet the section withi
 
 ## Remaining limits and submission readiness
 
-The technical submission checklist items have local evidence as mapped above. Hosted CI has now passed after the authorized private push; see the [run](https://github.com/alisafdar35/LedgerPay/actions/runs/48397483412). The checklist item about explaining every decision in an interview is a human exercise and cannot be certified by tests or this agent. The earlier planning sequence is historical evidence rather than a runtime guarantee.
+The technical submission checklist items have local evidence as mapped above. Hosted CI has now passed after the authorized private push; see the [run](https://github.com/alisafdar35/LedgerPay/actions/runs/48397483412). The earlier planning sequence is historical evidence rather than a runtime guarantee.
 
 Authentication/authorization and real provider integration are intentionally outside this assessment. Production still requires least-privilege runtime/migration roles, TLS and secret rotation, signed delivery-time replay policy, operational requeue/dead-letter tools, monitoring/alerts, HA/backups/PITR, approved debt collection/restriction policy, fraud limits, refund reconciliation, load/resilience testing and independent financial/security review. No regulatory, PCI, bank settlement or production durability certification is implied.
 

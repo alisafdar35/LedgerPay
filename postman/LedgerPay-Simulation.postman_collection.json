@@ -3,7 +3,7 @@
     "_postman_id": "352698da-e14e-490c-a005-ef545736c147",
     "name": "LedgerPay — Wallet and Payments Simulation",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
-    "description": "Run the ENTIRE collection with LedgerPay Local selected, one iteration, no parallel collection runs. Requires seeded users, starting receivables zero, API + worker and local webhookSecret matching WEBHOOK_SECRET. Demonstrates raw HMAC, pending/success, refund-before-success, duplicate events/business facts, concurrent overdraw attempts, exact idempotency replay/conflicts, currency/input errors, spent refund, receivable recovery and full financial reversal. A successful run restores Alice/Bob balances; all ledger history remains. Interrupted/failed runs may leave effects and stop immediately for investigation. See postman/README.md. Reconciliation remains a CLI; no fictitious HTTP route is included."
+    "description": "Run the ENTIRE collection with LedgerPay Local selected, one iteration, no parallel collection runs. Requires seeded users, starting receivables zero, API + worker and local webhookSecret matching WEBHOOK_SECRET. Demonstrates raw HMAC, pending/success, refund-before-success, duplicate events/business facts, concurrent overdraw attempts, exact idempotency replay/conflicts, currency/input errors, spent refund, receivable recovery and full financial reversal. A successful run restores Alice/Bob balances; all ledger history remains. Interrupted/failed runs may leave effects and stop immediately for investigation. See postman/README.md. Reconciliation remains a CLI; no fictitious HTTP route is included. Recorded unfinished financial runs block initialization; keep variable values enabled. After a successful run, open request 35, Send its read-only GET, then select Visualization (Visualize on older versions). Retained Runner state is not a crash-proof client journal."
   },
   "auth": {
     "type": "noauth"
@@ -31,6 +31,15 @@
                 "type": "text/javascript",
                 "exec": [
                   "const state = pm.collectionVariables;",
+                  "const previousRun = state.get('sim_runId');",
+                  "const unfinished = previousRun && previousRun !== state.get('sim_completedRunId') &&",
+                  "  (state.get('sim_financialStarted') === 'true' || state.get('sim_topupId') || state.get('sim_providerReference'));",
+                  "if (unfinished) {",
+                  "  pm.test('Previous financial simulation is complete', () => {",
+                  "    throw new Error('An interrupted run is still recorded. Preserve its sim_* values and recover or finish it before starting a new run.');",
+                  "  });",
+                  "  pm.execution.setNextRequest(null); pm.execution.skipRequest();",
+                  "}",
                   "for (const key of Object.keys(state.toObject())) if (key.startsWith('sim_')) state.unset(key);",
                   "const secret = pm.environment.get('webhookSecret');",
                   "if (!secret || secret.length < 24) {",
@@ -269,6 +278,16 @@
           "response": [],
           "event": [
             {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Mark intent before sending: a lost HTTP response may still hide a committed top-up.",
+                  "pm.collectionVariables.set('sim_financialStarted', 'true');"
+                ]
+              }
+            },
+            {
               "listen": "test",
               "script": {
                 "type": "text/javascript",
@@ -401,11 +420,12 @@
                   "  pm.execution.setNextRequest(pm.info.requestId);",
                   "  setTimeout(() => {}, 250);",
                   "} else {",
+                  "  // A failed poll can be retried deliberately without keeping an expired deadline.",
+                  "  state.unset(timer);",
                   "  check('Expected available ' + expected + ' and receivable 0', () => {",
                   "    pm.expect(wallet.balanceMinor).to.equal(expected);",
                   "    pm.expect(wallet.outstandingReceivableMinor).to.equal('0');",
                   "  });",
-                  "  state.unset(timer);",
                   "}"
                 ]
               }
@@ -712,11 +732,12 @@
                   "  pm.execution.setNextRequest(pm.info.requestId);",
                   "  setTimeout(() => {}, 250);",
                   "} else {",
+                  "  // A failed poll can be retried deliberately without keeping an expired deadline.",
+                  "  state.unset(timer);",
                   "  check('Expected available ' + expected + ' and receivable 0', () => {",
                   "    pm.expect(wallet.balanceMinor).to.equal(expected);",
                   "    pm.expect(wallet.outstandingReceivableMinor).to.equal('0');",
                   "  });",
-                  "  state.unset(timer);",
                   "}"
                 ]
               }
@@ -857,11 +878,12 @@
                   "  pm.execution.setNextRequest(pm.info.requestId);",
                   "  setTimeout(() => {}, 250);",
                   "} else {",
+                  "  // A failed poll can be retried deliberately without keeping an expired deadline.",
+                  "  state.unset(timer);",
                   "  check('Expected available ' + expected + ' and receivable 0', () => {",
                   "    pm.expect(wallet.balanceMinor).to.equal(expected);",
                   "    pm.expect(wallet.outstandingReceivableMinor).to.equal('0');",
                   "  });",
-                  "  state.unset(timer);",
                   "  state.set('sim_checkpoint_credited', JSON.stringify(wallet));",
                   "}"
                 ]
@@ -1322,11 +1344,12 @@
                   "  pm.execution.setNextRequest(pm.info.requestId);",
                   "  setTimeout(() => {}, 250);",
                   "} else {",
+                  "  // A failed poll can be retried deliberately without keeping an expired deadline.",
+                  "  state.unset(timer);",
                   "  check('Expected available ' + expected + ' and receivable 0', () => {",
                   "    pm.expect(wallet.balanceMinor).to.equal(expected);",
                   "    pm.expect(wallet.outstandingReceivableMinor).to.equal('0');",
                   "  });",
-                  "  state.unset(timer);",
                   "  state.set('sim_checkpoint_spent', JSON.stringify(wallet));",
                   "}"
                 ]
@@ -1692,11 +1715,12 @@
                   "  pm.execution.setNextRequest(pm.info.requestId);",
                   "  setTimeout(() => {}, 250);",
                   "} else {",
+                  "  // A failed poll can be retried deliberately without keeping an expired deadline.",
+                  "  state.unset(timer);",
                   "  check('Expected available ' + expected + ' and receivable 3000', () => {",
                   "    pm.expect(wallet.balanceMinor).to.equal(expected);",
                   "    pm.expect(wallet.outstandingReceivableMinor).to.equal('3000');",
                   "  });",
-                  "  state.unset(timer);",
                   "  state.set('sim_checkpoint_receivable', JSON.stringify(wallet));",
                   "}"
                 ]
@@ -1807,11 +1831,12 @@
                   "  pm.execution.setNextRequest(pm.info.requestId);",
                   "  setTimeout(() => {}, 250);",
                   "} else {",
+                  "  // A failed poll can be retried deliberately without keeping an expired deadline.",
+                  "  state.unset(timer);",
                   "  check('Expected available ' + expected + ' and receivable 0', () => {",
                   "    pm.expect(wallet.balanceMinor).to.equal(expected);",
                   "    pm.expect(wallet.outstandingReceivableMinor).to.equal('0');",
                   "  });",
-                  "  state.unset(timer);",
                   "  state.set('sim_checkpoint_recovered', JSON.stringify(wallet));",
                   "}"
                 ]
@@ -2011,11 +2036,12 @@
                   "  pm.execution.setNextRequest(pm.info.requestId);",
                   "  setTimeout(() => {}, 250);",
                   "} else {",
+                  "  // A failed poll can be retried deliberately without keeping an expired deadline.",
+                  "  state.unset(timer);",
                   "  check('Expected available ' + expected + ' and receivable 0', () => {",
                   "    pm.expect(wallet.balanceMinor).to.equal(expected);",
                   "    pm.expect(wallet.outstandingReceivableMinor).to.equal('0');",
                   "  });",
-                  "  state.unset(timer);",
                   "  state.set('sim_checkpoint_restored', JSON.stringify(wallet));",
                   "}"
                 ]
@@ -2074,11 +2100,12 @@
                   "  pm.execution.setNextRequest(pm.info.requestId);",
                   "  setTimeout(() => {}, 250);",
                   "} else {",
+                  "  // A failed poll can be retried deliberately without keeping an expired deadline.",
+                  "  state.unset(timer);",
                   "  check('Expected available ' + expected + ' and receivable 0', () => {",
                   "    pm.expect(wallet.balanceMinor).to.equal(expected);",
                   "    pm.expect(wallet.outstandingReceivableMinor).to.equal('0');",
                   "  });",
-                  "  state.unset(timer);",
                   "}"
                 ]
               }
@@ -2183,7 +2210,7 @@
             "method": "GET",
             "header": [],
             "url": "{{baseUrl}}/wallets/{{aliceUserId}}/ledger?limit=100&offset=0",
-            "description": "Open the Visualize response tab to see Alice's balance/receivable checkpoints. Assertions inspect current-run ledger references, not older simulation history."
+            "description": "After the full successful run with Keep variable values enabled, Send this read-only GET and select Visualization (Visualize on older versions) in the response body. Assertions inspect current-run ledger references, not older simulation history."
           },
           "response": [],
           "event": [
