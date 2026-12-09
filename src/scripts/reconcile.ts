@@ -1,5 +1,6 @@
 import { parseJson } from '../common/json';
 import { readFile } from 'node:fs/promises';
+import { isUtf8 } from 'node:buffer';
 import { parseArgs } from 'node:util';
 import { ZodError } from 'zod';
 import { logger } from '../common/logger';
@@ -21,15 +22,16 @@ async function main() {
   } catch {
     throw new InputError('The date must be a valid UTC calendar date in YYYY-MM-DD format.');
   }
-  let raw: string;
+  let raw: Buffer;
   try {
-    raw = await readFile(values.file, 'utf8');
+    raw = await readFile(values.file);
   } catch {
     throw new InputError('Cannot read the provider report file.');
   }
+  if (!isUtf8(raw)) throw new InputError('The provider report is not valid UTF-8 JSON.');
   let input: unknown;
   try {
-    input = parseJson(raw);
+    input = parseJson(raw.toString('utf8'));
   } catch {
     throw new InputError('The provider report is not valid JSON.');
   }

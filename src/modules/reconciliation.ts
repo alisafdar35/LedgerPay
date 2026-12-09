@@ -1,6 +1,12 @@
 import { z } from 'zod';
 import type { Pool } from 'pg';
-import { amountSchema, currencySchema } from '../common/validation';
+import {
+  amountSchema,
+  currencySchema,
+  providerIdentifierSchema,
+  providerTimestampSchema,
+  canonicalProviderTimestamp,
+} from '../common/validation';
 export interface Payment {
   providerReference: string;
   amountMinor: string;
@@ -13,10 +19,10 @@ const reportSchema = z
       .array(
         z
           .object({
-            providerReference: z.string().min(1).max(128),
+            providerReference: providerIdentifierSchema,
             amountMinor: amountSchema,
             currency: currencySchema,
-            succeededAt: z.string().datetime({ offset: true }),
+            succeededAt: providerTimestampSchema,
           })
           .strict(),
       )
@@ -34,7 +40,11 @@ const reportSchema = z
 export function utcDay(date: string) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new Error('Date must be YYYY-MM-DD');
   const start = new Date(`${date}T00:00:00.000Z`);
-  if (!Number.isFinite(start.getTime()) || start.toISOString().slice(0, 10) !== date)
+  if (
+    !Number.isFinite(start.getTime()) ||
+    start.getUTCFullYear() < 1 ||
+    start.toISOString().slice(0, 10) !== date
+  )
     throw new Error('Invalid UTC date');
   return { start, end: new Date(start.getTime() + 86400000) };
 }
@@ -42,7 +52,7 @@ export function parseReport(input: unknown): Payment[] {
   return reportSchema.parse(input).payments.map((p) => ({
     ...p,
     amountMinor: String(p.amountMinor),
-    succeededAt: new Date(p.succeededAt).toISOString(),
+    succeededAt: canonicalProviderTimestamp(p.succeededAt),
   }));
 }
 export function comparePayments(date: string, internal: Payment[], provider: Payment[]) {
@@ -113,9 +123,11 @@ export async function reconcile(pool: Pool, date: string, input: unknown) {
     provider_reference: string;
     amount_minor: string;
     currency: string;
-    succeeded_at: Date;
+    succeeded_at: string;
   }>(
-    'SELECT provider_reference,amount_minor,currency,succeeded_at FROM topups WHERE succeeded_at >= $1 AND succeeded_at < $2',
+    `SELECT provider_reference,amount_minor,currency,
+      to_char(succeeded_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS succeeded_at
+      FROM topups WHERE succeeded_at >= $1 AND succeeded_at < $2`,
     [start, end],
   );
   return comparePayments(
@@ -124,7 +136,7 @@ export async function reconcile(pool: Pool, date: string, input: unknown) {
       providerReference: p.provider_reference,
       amountMinor: p.amount_minor,
       currency: p.currency,
-      succeededAt: p.succeeded_at.toISOString(),
+      succeededAt: canonicalProviderTimestamp(p.succeeded_at),
     })),
     report,
   );

@@ -1,4 +1,6 @@
-import { readFile } from 'node:fs/promises';
+import { readFile, mkdtemp, writeFile, rm } from 'node:fs/promises';
+import path from 'node:path';
+import os from 'node:os';
 import { spawnSync } from 'node:child_process';
 import request from 'supertest';
 import { createApp } from '../../src/app';
@@ -134,5 +136,32 @@ test('CLI exits 0 for match, 2 for invalid input or missing file', async () => {
     );
     expect(cli.status).toBe(expected);
     if (expected === 2) expect(JSON.parse(cli.stderr).error.code).toBe('RECONCILIATION_FAILED');
+  }
+});
+
+test('CLI rejects invalid UTF-8 instead of changing provider identity through replacement decoding', async () => {
+  const directory = await mkdtemp(path.join(os.tmpdir(), 'ledgerpay-invalid-report-'));
+  try {
+    const file = path.join(directory, 'report.json');
+    await writeFile(
+      file,
+      Buffer.concat([
+        Buffer.from('{"payments":[{"providerReference":"invalid'),
+        Buffer.from([0xc3, 0x28]),
+        Buffer.from('","amountMinor":100,"currency":"NGN","succeededAt":"2026-01-15T12:00:00Z"}]}'),
+      ]),
+    );
+    const result = spawnSync(
+      process.execPath,
+      ['--import', 'tsx', 'src/scripts/reconcile.ts', '--date', '2026-01-15', '--file', file],
+      {
+        env: { ...process.env, DATABASE_URL: process.env.TEST_DATABASE_URL },
+        encoding: 'utf8',
+      },
+    );
+    expect(result.status).toBe(2);
+    expect(JSON.parse(result.stderr).error.message).toContain('UTF-8');
+  } finally {
+    await rm(directory, { recursive: true, force: true });
   }
 });

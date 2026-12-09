@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { setTimeout as delay } from 'node:timers/promises';
 import type { Pool } from 'pg';
 import { createPool } from '../../src/database/pool';
 import { migrate } from '../../src/database/migrate';
@@ -63,23 +64,50 @@ export async function blockedRequests<T>(
 ): Promise<T[]> {
   const blocker = await pool.connect();
   const pending: Promise<T>[] = [];
+  let synchronizationError: unknown;
   try {
     await blocker.query('BEGIN');
+    const blockerPid = (await blocker.query<{ pid: number }>('SELECT pg_backend_pid() AS pid'))
+      .rows[0]!.pid;
     const wallet = await findWallet(blocker, userId);
     await lockWallets(blocker, [wallet.id]);
     for (const request of requests) pending.push(request());
     const deadline = Date.now() + 10000;
     for (;;) {
-      const result = await pool.query<{ count: string }>(`SELECT count(*) FROM pg_stat_activity
-        WHERE application_name='ledgerpay-test-api' AND wait_event_type='Lock' AND state='active'`);
-      if (Number(result.rows[0]!.count) >= requests.length) break;
-      if (Date.now() > deadline)
-        throw new Error('Requests did not overlap at database lock barrier');
-      await new Promise<void>((resolve) => setImmediate(resolve));
+      const result = await pool.query<{
+        pid: number;
+        blocked_by: number[];
+      }>(`SELECT pid,pg_blocking_pids(pid) AS blocked_by
+        FROM pg_stat_activity WHERE datname=current_database() AND application_name='ledgerpay-test-api'
+          AND wait_event_type='Lock' AND state='active'`);
+      const reachable = new Set([blockerPid]);
+      for (let pass = 0; pass < result.rows.length; pass++) {
+        for (const row of result.rows)
+          if (row.blocked_by.some((pid) => reachable.has(pid))) reachable.add(row.pid);
+      }
+      if (reachable.size - 1 >= requests.length) break;
+      if (Date.now() > deadline) {
+        const diagnostics =
+          await pool.query(`SELECT pid,state,wait_event_type,wait_event,left(query,160) AS query
+          FROM pg_stat_activity WHERE datname=current_database() AND application_name='ledgerpay-test-api'`);
+        throw new Error(
+          `Requests did not overlap at database lock barrier: ${JSON.stringify(diagnostics.rows)}`,
+        );
+      }
+      // Readiness depends on the observed lock graph; this only limits polling load.
+      await delay(10);
     }
+  } catch (error) {
+    synchronizationError = error;
   } finally {
     await blocker.query('ROLLBACK');
     blocker.release();
   }
-  return Promise.all(pending);
+  // Drain every started request even if synchronization fails, before the next schema reset.
+  const results = await Promise.allSettled(pending);
+  if (synchronizationError) throw synchronizationError;
+  return results.map((result) => {
+    if (result.status === 'rejected') throw result.reason;
+    return result.value;
+  });
 }

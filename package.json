@@ -4,7 +4,7 @@
   "private": true,
   "description": "Ledger-backed wallet and mock payments assessment",
   "engines": {
-    "node": ">=22 <23"
+    "node": ">=22.13 <23"
   },
   "scripts": {
     "dev": "node --env-file-if-exists=.env --import tsx --watch src/server.ts",

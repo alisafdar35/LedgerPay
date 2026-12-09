@@ -1,7 +1,12 @@
 import type { Pool, PoolClient } from 'pg';
 import { logger } from '../common/logger';
 import { sqlCode } from '../common/errors';
-import type { Currency, ProviderEvent } from '../common/validation';
+import {
+  eventSchema,
+  postgresProviderTimestamp,
+  type Currency,
+  type ProviderEvent,
+} from '../common/validation';
 import { transaction } from '../database/transaction';
 import {
   balances,
@@ -15,7 +20,7 @@ import {
 interface InboxEvent {
   event_id: string;
   provider_reference: string;
-  payload: ProviderEvent;
+  payload: unknown;
   attempts: number;
 }
 interface Topup {
@@ -38,6 +43,21 @@ async function mark(client: PoolClient, id: string, status: string, error: strin
   );
   if (status === 'DEFERRED') logger.info({ eventId: id }, 'Webhook deferred awaiting success');
   if (status === 'INVALID') logger.warn({ eventId: id, code: error }, 'Invalid provider event');
+}
+async function validatedPayload(client: PoolClient, inbox: InboxEvent) {
+  const parsed = eventSchema.safeParse(inbox.payload);
+  if (!parsed.success) {
+    await mark(client, inbox.event_id, 'INVALID', 'INVALID_STORED_PAYLOAD');
+    return undefined;
+  }
+  if (
+    parsed.data.eventId !== inbox.event_id ||
+    parsed.data.providerReference !== inbox.provider_reference
+  ) {
+    await mark(client, inbox.event_id, 'INVALID', 'INBOX_IDENTITY_MISMATCH');
+    return undefined;
+  }
+  return parsed.data;
 }
 async function applyRefund(
   client: PoolClient,
@@ -112,10 +132,11 @@ async function refundEvent(client: PoolClient, topup: Topup, wallet: Wallet, eve
 export class WebhookWorker {
   constructor(private readonly pool: Pool) {}
   async processNext(): Promise<boolean> {
-    const candidates = await this.pool
-      .query<InboxEvent>(`SELECT event_id,provider_reference FROM webhook_events
-      WHERE status IN ('PENDING','DEFERRED') AND next_retry_at<=clock_timestamp()
-      ORDER BY next_retry_at,received_at,event_id LIMIT 20`);
+    const candidates = await this.pool.query<InboxEvent>(`SELECT event_id,provider_reference FROM (
+        SELECT DISTINCT ON (provider_reference) event_id,provider_reference,next_retry_at,received_at
+        FROM webhook_events WHERE status IN ('PENDING','DEFERRED') AND next_retry_at<=clock_timestamp()
+        ORDER BY provider_reference,next_retry_at,received_at,event_id
+      ) due_payments ORDER BY next_retry_at,received_at,event_id LIMIT 20`);
     for (const candidate of candidates.rows) {
       try {
         const processed = await transaction(this.pool, async (client) => {
@@ -134,7 +155,8 @@ export class WebhookWorker {
           );
           const inbox = selected.rows[0];
           if (!inbox) return false;
-          const event = inbox.payload;
+          const event = await validatedPayload(client, inbox);
+          if (!event) return true;
           const result = await client.query<Topup>(
             'SELECT * FROM topups WHERE provider_reference=$1 FOR UPDATE',
             [event.providerReference],
@@ -180,7 +202,7 @@ export class WebhookWorker {
             );
             await client.query("UPDATE topups SET succeeded_at=$2,status='SUCCEEDED' WHERE id=$1", [
               topup.id,
-              event.occurredAt,
+              postgresProviderTimestamp(event.occurredAt),
             ]);
             topup.succeeded_at = new Date(event.occurredAt);
             topup.status = 'SUCCEEDED';
@@ -191,8 +213,10 @@ export class WebhookWorker {
               ORDER BY received_at,event_id FOR UPDATE`,
               [event.providerReference],
             );
-            for (const refund of refunds.rows)
-              await refundEvent(client, topup, wallet, refund.payload);
+            for (const refund of refunds.rows) {
+              const payload = await validatedPayload(client, refund);
+              if (payload) await refundEvent(client, topup, wallet, payload);
+            }
             await recoverDebt(client, wallet, 'topup', topup.id);
           }
           await mark(client, event.eventId, 'PROCESSED');

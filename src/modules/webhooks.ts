@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import type { Pool } from 'pg';
 import { AppError } from '../common/errors';
 import { logger } from '../common/logger';
-import type { ProviderEvent } from '../common/validation';
+import { canonicalProviderTimestamp, eventSchema, type ProviderEvent } from '../common/validation';
 
 // Canonical payload detects contract conflicts without treating JSON field order as a different event.
 export function eventHash(event: ProviderEvent) {
@@ -14,7 +14,7 @@ export function eventHash(event: ProviderEvent) {
         event.providerReference,
         event.amountMinor,
         event.currency,
-        new Date(event.occurredAt).toISOString(),
+        canonicalProviderTimestamp(event.occurredAt),
         event.type === 'payment.refunded' ? event.refundId : null,
       ]),
     )
@@ -29,11 +29,15 @@ export async function acceptEvent(pool: Pool, event: ProviderEvent) {
     [event.eventId, event.providerReference, event, hash],
   );
   if (!result.rowCount) {
-    const existing = await pool.query<{ payload_hash: string }>(
-      'SELECT payload_hash FROM webhook_events WHERE event_id=$1',
+    const existing = await pool.query<{ payload: unknown }>(
+      'SELECT payload FROM webhook_events WHERE event_id=$1',
       [event.eventId],
     );
-    if (existing.rows[0]!.payload_hash !== hash) {
+    // Old accepted events used millisecond hashes. Compare their retained payload at
+    // full supported precision rather than rejecting genuine retries after an upgrade.
+    // Even a matching old hash can hide a changed submillisecond timestamp.
+    const original = eventSchema.safeParse(existing.rows[0]?.payload);
+    if (!original.success || eventHash(original.data) !== hash) {
       logger.warn(
         { eventId: event.eventId, code: 'EVENT_ID_CONFLICT' },
         'Provider event identity conflict',

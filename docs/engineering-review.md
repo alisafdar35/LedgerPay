@@ -1,5 +1,7 @@
 # Second-pass engineering review
 
+This is the historical implementation review. The later [principal engineering audit](independent-audit.md) independently reran the checks, found additional defects, and supersedes the verification totals and limitations in this earlier account.
+
 The implementation received a separate skeptical source and behavioral review after its first passing integration run. This is an agent review, not an independent human audit or a production security certification.
 
 | Area examined                           | Finding / resolution                                                                                                                                                                                                         | Evidence                                                                                                    |

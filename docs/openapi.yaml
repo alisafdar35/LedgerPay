@@ -167,7 +167,7 @@ paths:
           in: header
           required: false
           description: Optional durable key, 1–128 visible ASCII characters.
-          schema: { type: string, minLength: 1, maxLength: 128, pattern: '^[\x21-\x7E]+$' }
+          schema: { type: string, minLength: 1, maxLength: 128, pattern: '^[^\u0000]+$' }
       requestBody:
         required: true
         content:
@@ -309,7 +309,7 @@ components:
       in: header
       required: true
       description: Durable transfer key; 1–128 visible ASCII characters. Retain the same key on uncertain outcomes.
-      schema: { type: string, minLength: 1, maxLength: 128, pattern: '^[\x21-\x7E]+$' }
+      schema: { type: string, minLength: 1, maxLength: 128, pattern: '^[^\u0000]+$' }
   responses:
     Invalid:
       description: VALIDATION_ERROR, INVALID_AMOUNT, IDEMPOTENCY_KEY_REQUIRED or SELF_TRANSFER_NOT_ALLOWED
@@ -467,25 +467,33 @@ components:
       additionalProperties: false
       required: [eventId, type, providerReference, amountMinor, currency, occurredAt]
       properties:
-        eventId: { type: string, minLength: 1, maxLength: 128 }
+        eventId: { type: string, minLength: 1, maxLength: 128, pattern: '^[^\u0000]+$' }
         type: { type: string, enum: [payment.succeeded] }
-        providerReference: { type: string, minLength: 1, maxLength: 128 }
+        providerReference: { type: string, minLength: 1, maxLength: 128, pattern: '^[^\u0000]+$' }
         amountMinor:
           $ref: '#/components/schemas/AmountInput'
         currency:
           $ref: '#/components/schemas/Currency'
-        occurredAt: { type: string, format: date-time }
+        occurredAt:
+          type: string
+          format: date-time
+          description: UTC years 0001–9999. Fractional precision is retained in event identity; the database success timestamp is floored to microseconds without changing the UTC day.
+          pattern: '^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$'
     RefundEvent:
       type: object
       additionalProperties: false
       required: [eventId, type, providerReference, amountMinor, currency, occurredAt, refundId]
       properties:
-        eventId: { type: string, minLength: 1, maxLength: 128 }
+        eventId: { type: string, minLength: 1, maxLength: 128, pattern: '^[^\u0000]+$' }
         type: { type: string, enum: [payment.refunded] }
-        providerReference: { type: string, minLength: 1, maxLength: 128 }
+        providerReference: { type: string, minLength: 1, maxLength: 128, pattern: '^[^\u0000]+$' }
         amountMinor:
           $ref: '#/components/schemas/AmountInput'
         currency:
           $ref: '#/components/schemas/Currency'
-        occurredAt: { type: string, format: date-time }
-        refundId: { type: string, minLength: 1, maxLength: 128 }
+        occurredAt:
+          type: string
+          format: date-time
+          description: UTC years 0001–9999. Fractional precision is retained in event identity; the database success timestamp is floored to microseconds without changing the UTC day.
+          pattern: '^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$'
+        refundId: { type: string, minLength: 1, maxLength: 128, pattern: '^[^\u0000]+$' }

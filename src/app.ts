@@ -2,6 +2,7 @@ import express from 'express';
 import type { ErrorRequestHandler, Request, Response } from 'express';
 import helmet from 'helmet';
 import { randomUUID } from 'node:crypto';
+import { isUtf8 } from 'node:buffer';
 import type { Pool } from 'pg';
 import { z, ZodError } from 'zod';
 import { monetaryJsonReviver, parseJson } from './common/json';
@@ -68,6 +69,7 @@ export function createApp(pool: Pool, secret: string) {
         throw new AppError(401, 'INVALID_WEBHOOK_SIGNATURE', 'The webhook signature is invalid.');
       let parsed: unknown;
       try {
+        if (!isUtf8(req.body)) throw new Error('Invalid UTF-8');
         parsed = parseJson(req.body.toString('utf8'));
       } catch {
         throw new AppError(400, 'VALIDATION_ERROR', 'The body must be valid JSON.');

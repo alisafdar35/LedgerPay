@@ -1,0 +1,2273 @@
+{
+  "info": {
+    "_postman_id": "352698da-e14e-490c-a005-ef545736c147",
+    "name": "LedgerPay — Wallet and Payments Simulation",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
+    "description": "Run the ENTIRE collection with LedgerPay Local selected, one iteration, no parallel collection runs. Requires seeded users, starting receivables zero, API + worker and local webhookSecret matching WEBHOOK_SECRET. Demonstrates raw HMAC, pending/success, refund-before-success, duplicate events/business facts, concurrent overdraw attempts, exact idempotency replay/conflicts, currency/input errors, spent refund, receivable recovery and full financial reversal. A successful run restores Alice/Bob balances; all ledger history remains. Interrupted/failed runs may leave effects and stop immediately for investigation. See postman/README.md. Reconciliation remains a CLI; no fictitious HTTP route is included."
+  },
+  "auth": {
+    "type": "noauth"
+  },
+  "variable": [],
+  "item": [
+    {
+      "name": "01 — Start and capture balances",
+      "description": "Run the entire collection in order, one iteration, with a quiet local API and worker. This reads existing balances; no reset is performed. Starting receivables must be zero.",
+      "item": [
+        {
+          "id": "d010460f-bebd-5dff-b99e-2baa04a7a984",
+          "name": "01. Liveness — initialize a new simulation",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/health",
+            "description": ""
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const state = pm.collectionVariables;",
+                  "for (const key of Object.keys(state.toObject())) if (key.startsWith('sim_')) state.unset(key);",
+                  "const secret = pm.environment.get('webhookSecret');",
+                  "if (!secret || secret.length < 24) {",
+                  "  pm.test('Simulation configuration is valid', () => { throw new Error('Set the local environment webhookSecret to WEBHOOK_SECRET before running.'); });",
+                  "  pm.execution.setNextRequest(null); pm.execution.skipRequest();",
+                  "}",
+                  "const timeout = Number(pm.variables.get('pollTimeoutMs'));",
+                  "if (!Number.isInteger(timeout) || timeout < 1000 || timeout > 120000) {",
+                  "  pm.test('Simulation configuration is valid', () => { throw new Error('pollTimeoutMs must be an integer from 1000 to 120000.'); });",
+                  "  pm.execution.setNextRequest(null); pm.execution.skipRequest();",
+                  "}",
+                  "const users = ['aliceUserId', 'bobUserId', 'charlieUserId'].map(key => pm.variables.get(key));",
+                  "if (new Set(users).size !== 3) {",
+                  "  pm.test('Demo users are distinct', () => { throw new Error('Use three distinct seeded users.'); });",
+                  "  pm.execution.setNextRequest(null); pm.execution.skipRequest();",
+                  "}",
+                  "state.set('sim_runId', 'postman-' + pm.variables.replaceIn('{{$guid}}'));",
+                  "state.set('sim_occurredAt', new Date().toISOString());"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "function check(name, assertion) {",
+                  "  let failed = false;",
+                  "  pm.test(name, () => {",
+                  "    try { assertion(); } catch (error) { failed = true; throw error; }",
+                  "  });",
+                  "  if (failed) {",
+                  "    pm.execution.setNextRequest(null);",
+                  "    throw new Error('Simulation stopped: ' + name + '. Inspect the last response before retrying.');",
+                  "  }",
+                  "}",
+                  "const state = pm.collectionVariables;",
+                  "check('HTTP 200', () => pm.expect(pm.response.code).to.equal(200));",
+                  "check('Process alive', () => pm.expect(pm.response.json().status).to.equal('ok'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "id": "b5da54df-6271-5af8-bcaa-a5f7c774193a",
+          "name": "02. Database readiness",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/ready",
+            "description": ""
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "function check(name, assertion) {",
+                  "  let failed = false;",
+                  "  pm.test(name, () => {",
+                  "    try { assertion(); } catch (error) { failed = true; throw error; }",
+                  "  });",
+                  "  if (failed) {",
+                  "    pm.execution.setNextRequest(null);",
+                  "    throw new Error('Simulation stopped: ' + name + '. Inspect the last response before retrying.');",
+                  "  }",
+                  "}",
+                  "const state = pm.collectionVariables;",
+                  "check('HTTP 200', () => pm.expect(pm.response.code).to.equal(200));",
+                  "check('Database ready', () => pm.expect(pm.response.json().status).to.equal('ready'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "id": "5db22d2a-e370-5855-ac63-626cb4841aed",
+          "name": "03. Capture Alice starting balance",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/wallets/{{aliceUserId}}",
+            "description": ""
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "function check(name, assertion) {",
+                  "  let failed = false;",
+                  "  pm.test(name, () => {",
+                  "    try { assertion(); } catch (error) { failed = true; throw error; }",
+                  "  });",
+                  "  if (failed) {",
+                  "    pm.execution.setNextRequest(null);",
+                  "    throw new Error('Simulation stopped: ' + name + '. Inspect the last response before retrying.');",
+                  "  }",
+                  "}",
+                  "const state = pm.collectionVariables;",
+                  "check('HTTP 200', () => pm.expect(pm.response.code).to.equal(200));",
+                  "const wallet = pm.response.json();",
+                  "check('alice starting wallet is usable', () => {",
+                  "  pm.expect(wallet.currency).to.equal('NGN');",
+                  "  pm.expect(wallet.balanceMinor).to.match(/^\\d+$/);",
+                  "  pm.expect(wallet.outstandingReceivableMinor).to.equal('0');",
+                  "});",
+                  "state.set('sim_aliceStart', wallet.balanceMinor);",
+                  "check('Simulation transfer amount fits safe-integer HTTP input', () => pm.expect(BigInt(wallet.balanceMinor) <= 9007199254735991n).to.equal(true));",
+                  "state.set('sim_spendAmount', (BigInt(wallet.balanceMinor) + 5000n).toString());",
+                  "state.set('sim_restoreAmount', (BigInt(wallet.balanceMinor) + 1000n).toString());",
+                  "state.set('sim_checkpoint_start', JSON.stringify(wallet));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "id": "e1b21bf3-b732-5a2f-9714-2015dd6aabcf",
+          "name": "04. Capture Bob starting balance",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/wallets/{{bobUserId}}",
+            "description": ""
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "function check(name, assertion) {",
+                  "  let failed = false;",
+                  "  pm.test(name, () => {",
+                  "    try { assertion(); } catch (error) { failed = true; throw error; }",
+                  "  });",
+                  "  if (failed) {",
+                  "    pm.execution.setNextRequest(null);",
+                  "    throw new Error('Simulation stopped: ' + name + '. Inspect the last response before retrying.');",
+                  "  }",
+                  "}",
+                  "const state = pm.collectionVariables;",
+                  "check('HTTP 200', () => pm.expect(pm.response.code).to.equal(200));",
+                  "const wallet = pm.response.json();",
+                  "check('bob starting wallet is usable', () => {",
+                  "  pm.expect(wallet.currency).to.equal('NGN');",
+                  "  pm.expect(wallet.balanceMinor).to.match(/^\\d+$/);",
+                  "  pm.expect(wallet.outstandingReceivableMinor).to.equal('0');",
+                  "});",
+                  "state.set('sim_bobStart', wallet.balanceMinor);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "id": "683cf1ea-2ee5-5145-8247-3010cbf2d8f6",
+          "name": "05. Capture Charlie starting balance",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/wallets/{{charlieUserId}}",
+            "description": ""
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "function check(name, assertion) {",
+                  "  let failed = false;",
+                  "  pm.test(name, () => {",
+                  "    try { assertion(); } catch (error) { failed = true; throw error; }",
+                  "  });",
+                  "  if (failed) {",
+                  "    pm.execution.setNextRequest(null);",
+                  "    throw new Error('Simulation stopped: ' + name + '. Inspect the last response before retrying.');",
+                  "  }",
+                  "}",
+                  "const state = pm.collectionVariables;",
+                  "check('HTTP 200', () => pm.expect(pm.response.code).to.equal(200));",
+                  "const wallet = pm.response.json();",
+                  "check('charlie starting wallet is usable', () => {",
+                  "  pm.expect(wallet.currency).to.equal('USD');",
+                  "  pm.expect(wallet.balanceMinor).to.match(/^\\d+$/);",
+                  "  pm.expect(wallet.outstandingReceivableMinor).to.equal('0');",
+                  "});",
+                  "state.set('sim_charlieStart', wallet.balanceMinor);"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "02 — Pending top-up, signing and out-of-order refund",
+      "description": "Create 10000 NGN minor units. A refund of 3000 arrives before success; after success only 7000 remains available. Top-up initiation itself does not add funds.",
+      "item": [
+        {
+          "id": "e5d7fa49-b6b7-5c4d-b4aa-10b7639201dc",
+          "name": "06. Create pending top-up",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Idempotency-Key",
+                "value": "{{sim_runId}}-topup"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/topups",
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"userId\": \"{{aliceUserId}}\",\n  \"amountMinor\": 10000,\n  \"currency\": \"NGN\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "function check(name, assertion) {",
+                  "  let failed = false;",
+                  "  pm.test(name, () => {",
+                  "    try { assertion(); } catch (error) { failed = true; throw error; }",
+                  "  });",
+                  "  if (failed) {",
+                  "    pm.execution.setNextRequest(null);",
+                  "    throw new Error('Simulation stopped: ' + name + '. Inspect the last response before retrying.');",
+                  "  }",
+                  "}",
+                  "const state = pm.collectionVariables;",
+                  "check('HTTP 201', () => pm.expect(pm.response.code).to.equal(201));",
+                  "const topup = pm.response.json();",
+                  "check('Pending without success', () => {",
+                  "  pm.expect(topup.status).to.equal('PENDING'); pm.expect(topup.succeededAt).to.equal(null);",
+                  "  pm.expect(topup.amountMinor).to.equal('10000');",
+                  "});",
+                  "state.set('sim_providerReference', topup.providerReference);",
+                  "state.set('sim_topupId', topup.id);",
+                  "state.set('sim_topupResponse', pm.response.text());"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "id": "92d0a745-0046-547b-a350-adc57979f408",
+          "name": "07. Replay top-up exactly",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Idempotency-Key",
+                "value": "{{sim_runId}}-topup"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/topups",
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"userId\": \"{{aliceUserId}}\",\n  \"amountMinor\": 10000,\n  \"currency\": \"NGN\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "function check(name, assertion) {",
+                  "  let failed = false;",
+                  "  pm.test(name, () => {",
+                  "    try { assertion(); } catch (error) { failed = true; throw error; }",
+                  "  });",
+                  "  if (failed) {",
+                  "    pm.execution.setNextRequest(null);",
+                  "    throw new Error('Simulation stopped: ' + name + '. Inspect the last response before retrying.');",
+                  "  }",
+                  "}",
+                  "const state = pm.collectionVariables;",
+                  "check('HTTP 201', () => pm.expect(pm.response.code).to.equal(201));",
+                  "check('Original top-up bytes replay', () => pm.expect(pm.response.text()).to.equal(state.get('sim_topupResponse')));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "id": "e93545a5-59ca-5def-9121-827928f43ee6",
+          "name": "08. Pending top-up did not credit money",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/wallets/{{aliceUserId}}",
+            "description": "Polls until the expected committed wallet state appears, up to pollTimeoutMs. Use the full Collection Runner for automatic retries."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const key = 'sim_poll_' + pm.info.requestId;",
+                  "if (!pm.collectionVariables.get(key)) pm.collectionVariables.set(key, String(Date.now()));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "function check(name, assertion) {",
+                  "  let failed = false;",
+                  "  pm.test(name, () => {",
+                  "    try { assertion(); } catch (error) { failed = true; throw error; }",
+                  "  });",
+                  "  if (failed) {",
+                  "    pm.execution.setNextRequest(null);",
+                  "    throw new Error('Simulation stopped: ' + name + '. Inspect the last response before retrying.');",
+                  "  }",
+                  "}",
+                  "const state = pm.collectionVariables;",
+                  "check('HTTP 200', () => pm.expect(pm.response.code).to.equal(200));",
+                  "const wallet = pm.response.json();",
+                  "const expected = String(state.get('sim_aliceStart'));",
+                  "check('Wallet money uses decimal strings', () => {",
+                  "  pm.expect(wallet.balanceMinor).to.match(/^\\d+$/);",
+                  "  pm.expect(wallet.outstandingReceivableMinor).to.match(/^\\d+$/);",
+                  "  pm.expect(wallet.currency).to.equal('NGN');",
+                  "});",
+                  "const done = wallet.balanceMinor === expected && wallet.outstandingReceivableMinor === '0';",
+                  "const timer = 'sim_poll_' + pm.info.requestId;",
+                  "if (!done && Date.now() - Number(state.get(timer)) < Number(pm.variables.get('pollTimeoutMs'))) {",
+                  "  pm.execution.setNextRequest(pm.info.requestId);",
+                  "  setTimeout(() => {}, 250);",
+                  "} else {",
+                  "  check('Expected available ' + expected + ' and receivable 0', () => {",
+                  "    pm.expect(wallet.balanceMinor).to.equal(expected);",
+                  "    pm.expect(wallet.outstandingReceivableMinor).to.equal('0');",
+                  "  });",
+                  "  state.unset(timer);",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "id": "1d7e6fdf-fd16-55ed-83a0-e1eb08d1fcff",
+          "name": "09. Reject incorrect raw-body signature",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/webhooks/provider",
+            "description": "Signature is computed automatically from the exact final request bytes. HTTP 200 confirms durable inbox acceptance; wallet polling confirms processing.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"eventId\": \"{{sim_runId}}-success\",\n  \"type\": \"payment.succeeded\",\n  \"providerReference\": \"{{sim_providerReference}}\",\n  \"amountMinor\": 10000,\n  \"currency\": \"NGN\",\n  \"occurredAt\": \"{{sim_occurredAt}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const secret = pm.environment.get('webhookSecret');",
+                  "if (!secret || secret.length < 24) {",
+                  "  pm.test('Simulation configuration is valid', () => { throw new Error('Set webhookSecret locally to the running API WEBHOOK_SECRET (at least 24 characters).'); });",
+                  "  pm.execution.setNextRequest(null); pm.execution.skipRequest();",
+                  "}",
+                  "// Resolve the raw text once; sign and send exactly these UTF-8 bytes.",
+                  "const raw = pm.variables.replaceIn(pm.request.body.raw);",
+                  "pm.request.body.update(raw);",
+                  "function signed(signature) {",
+                  "  pm.request.headers.upsert({ key: 'X-Provider-Signature', value: signature });",
+                  "  pm.request.headers.upsert({ key: 'X-Provider-Signature', value: '0'.repeat(64) });",
+                  "}",
+                  "if (typeof crypto !== 'undefined' && crypto.subtle && typeof TextEncoder !== 'undefined') {",
+                  "  // Keep the script active until the modern Postman Web Crypto operation finishes.",
+                  "  const pending = setInterval(() => {}, 100);",
+                  "  crypto.subtle.importKey('raw', new TextEncoder().encode(secret),",
+                  "    { name: 'HMAC', hash: 'SHA-256' }, false, ['sign'])",
+                  "    .then(key => crypto.subtle.sign('HMAC', key, new TextEncoder().encode(raw)))",
+                  "    .then(bytes => signed(Array.from(new Uint8Array(bytes), byte => byte.toString(16).padStart(2, '0')).join('')))",
+                  "    .catch(error => {",
+                  "      pm.test('HMAC signing succeeded', () => { throw error; });",
+                  "      pm.execution.setNextRequest(null); pm.execution.skipRequest();",
+                  "    }).finally(() => clearInterval(pending));",
+                  "} else {",
+                  "  // Newman 6 still supplies this built-in; modern Postman uses Web Crypto above.",
+                  "  signed(require('crypto-js').HmacSHA256(raw, secret).toString());",
+                  "}"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "function check(name, assertion) {",
+                  "  let failed = false;",
+                  "  pm.test(name, () => {",
+                  "    try { assertion(); } catch (error) { failed = true; throw error; }",
+                  "  });",
+                  "  if (failed) {",
+                  "    pm.execution.setNextRequest(null);",
+                  "    throw new Error('Simulation stopped: ' + name + '. Inspect the last response before retrying.');",
+                  "  }",
+                  "}",
+                  "const state = pm.collectionVariables;",
+                  "check('HTTP 401', () => pm.expect(pm.response.code).to.equal(401));",
+                  "check('Bad signature rejected', () => pm.expect(pm.response.json().error.code).to.equal('INVALID_WEBHOOK_SIGNATURE'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "id": "108c4934-e63a-5a93-aa44-dc6e040e15bf",
+          "name": "10. Refund 3000 arrives before success",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/webhooks/provider",
+            "description": "Signature is computed automatically from the exact final request bytes. HTTP 200 confirms durable inbox acceptance; wallet polling confirms processing.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"eventId\": \"{{sim_runId}}-early-refund\",\n  \"type\": \"payment.refunded\",\n  \"providerReference\": \"{{sim_providerReference}}\",\n  \"amountMinor\": 3000,\n  \"currency\": \"NGN\",\n  \"occurredAt\": \"{{sim_occurredAt}}\",\n  \"refundId\": \"{{sim_runId}}-refund-before-success\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const secret = pm.environment.get('webhookSecret');",
+                  "if (!secret || secret.length < 24) {",
+                  "  pm.test('Simulation configuration is valid', () => { throw new Error('Set webhookSecret locally to the running API WEBHOOK_SECRET (at least 24 characters).'); });",
+                  "  pm.execution.setNextRequest(null); pm.execution.skipRequest();",
+                  "}",
+                  "// Resolve the raw text once; sign and send exactly these UTF-8 bytes.",
+                  "const raw = pm.variables.replaceIn(pm.request.body.raw);",
+                  "pm.request.body.update(raw);",
+                  "function signed(signature) {",
+                  "  pm.request.headers.upsert({ key: 'X-Provider-Signature', value: signature });",
+                  "",
+                  "}",
+                  "if (typeof crypto !== 'undefined' && crypto.subtle && typeof TextEncoder !== 'undefined') {",
+                  "  // Keep the script active until the modern Postman Web Crypto operation finishes.",
+                  "  const pending = setInterval(() => {}, 100);",
+                  "  crypto.subtle.importKey('raw', new TextEncoder().encode(secret),",
+                  "    { name: 'HMAC', hash: 'SHA-256' }, false, ['sign'])",
+                  "    .then(key => crypto.subtle.sign('HMAC', key, new TextEncoder().encode(raw)))",
+                  "    .then(bytes => signed(Array.from(new Uint8Array(bytes), byte => byte.toString(16).padStart(2, '0')).join('')))",
+                  "    .catch(error => {",
+                  "      pm.test('HMAC signing succeeded', () => { throw error; });",
+                  "      pm.execution.setNextRequest(null); pm.execution.skipRequest();",
+                  "    }).finally(() => clearInterval(pending));",
+                  "} else {",
+                  "  // Newman 6 still supplies this built-in; modern Postman uses Web Crypto above.",
+                  "  signed(require('crypto-js').HmacSHA256(raw, secret).toString());",
+                  "}"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "function check(name, assertion) {",
+                  "  let failed = false;",
+                  "  pm.test(name, () => {",
+                  "    try { assertion(); } catch (error) { failed = true; throw error; }",
+                  "  });",
+                  "  if (failed) {",
+                  "    pm.execution.setNextRequest(null);",
+                  "    throw new Error('Simulation stopped: ' + name + '. Inspect the last response before retrying.');",
+                  "  }",
+                  "}",
+                  "const state = pm.collectionVariables;",
+                  "check('HTTP 200', () => pm.expect(pm.response.code).to.equal(200));",
+                  "check('Durably accepted; duplicate=false', () => pm.expect(pm.response.json()).to.deep.equal({ accepted: true, duplicate: false }));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "id": "2a2fd4c5-15db-5c96-a052-ffd2a4f58d84",
+          "name": "11. Replay the same refund event",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/webhooks/provider",
+            "description": "Signature is computed automatically from the exact final request bytes. HTTP 200 confirms durable inbox acceptance; wallet polling confirms processing.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"eventId\": \"{{sim_runId}}-early-refund\",\n  \"type\": \"payment.refunded\",\n  \"providerReference\": \"{{sim_providerReference}}\",\n  \"amountMinor\": 3000,\n  \"currency\": \"NGN\",\n  \"occurredAt\": \"{{sim_occurredAt}}\",\n  \"refundId\": \"{{sim_runId}}-refund-before-success\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const secret = pm.environment.get('webhookSecret');",
+                  "if (!secret || secret.length < 24) {",
+                  "  pm.test('Simulation configuration is valid', () => { throw new Error('Set webhookSecret locally to the running API WEBHOOK_SECRET (at least 24 characters).'); });",
+                  "  pm.execution.setNextRequest(null); pm.execution.skipRequest();",
+                  "}",
+                  "// Resolve the raw text once; sign and send exactly these UTF-8 bytes.",
+                  "const raw = pm.variables.replaceIn(pm.request.body.raw);",
+                  "pm.request.body.update(raw);",
+                  "function signed(signature) {",
+                  "  pm.request.headers.upsert({ key: 'X-Provider-Signature', value: signature });",
+                  "",
+                  "}",
+                  "if (typeof crypto !== 'undefined' && crypto.subtle && typeof TextEncoder !== 'undefined') {",
+                  "  // Keep the script active until the modern Postman Web Crypto operation finishes.",
+                  "  const pending = setInterval(() => {}, 100);",
+                  "  crypto.subtle.importKey('raw', new TextEncoder().encode(secret),",
+                  "    { name: 'HMAC', hash: 'SHA-256' }, false, ['sign'])",
+                  "    .then(key => crypto.subtle.sign('HMAC', key, new TextEncoder().encode(raw)))",
+                  "    .then(bytes => signed(Array.from(new Uint8Array(bytes), byte => byte.toString(16).padStart(2, '0')).join('')))",
+                  "    .catch(error => {",
+                  "      pm.test('HMAC signing succeeded', () => { throw error; });",
+                  "      pm.execution.setNextRequest(null); pm.execution.skipRequest();",
+                  "    }).finally(() => clearInterval(pending));",
+                  "} else {",
+                  "  // Newman 6 still supplies this built-in; modern Postman uses Web Crypto above.",
+                  "  signed(require('crypto-js').HmacSHA256(raw, secret).toString());",
+                  "}"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "function check(name, assertion) {",
+                  "  let failed = false;",
+                  "  pm.test(name, () => {",
+                  "    try { assertion(); } catch (error) { failed = true; throw error; }",
+                  "  });",
+                  "  if (failed) {",
+                  "    pm.execution.setNextRequest(null);",
+                  "    throw new Error('Simulation stopped: ' + name + '. Inspect the last response before retrying.');",
+                  "  }",
+                  "}",
+                  "const state = pm.collectionVariables;",
+                  "check('HTTP 200', () => pm.expect(pm.response.code).to.equal(200));",
+                  "check('Durably accepted; duplicate=true', () => pm.expect(pm.response.json()).to.deep.equal({ accepted: true, duplicate: true }));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "id": "d8fff6a5-69e6-533f-981b-5722e7b38f78",
+          "name": "12. Refund before success creates no money movement",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/wallets/{{aliceUserId}}",
+            "description": "Polls until the expected committed wallet state appears, up to pollTimeoutMs. Use the full Collection Runner for automatic retries."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const key = 'sim_poll_' + pm.info.requestId;",
+                  "if (!pm.collectionVariables.get(key)) pm.collectionVariables.set(key, String(Date.now()));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "function check(name, assertion) {",
+                  "  let failed = false;",
+                  "  pm.test(name, () => {",
+                  "    try { assertion(); } catch (error) { failed = true; throw error; }",
+                  "  });",
+                  "  if (failed) {",
+                  "    pm.execution.setNextRequest(null);",
+                  "    throw new Error('Simulation stopped: ' + name + '. Inspect the last response before retrying.');",
+                  "  }",
+                  "}",
+                  "const state = pm.collectionVariables;",
+                  "check('HTTP 200', () => pm.expect(pm.response.code).to.equal(200));",
+                  "const wallet = pm.response.json();",
+                  "const expected = String(state.get('sim_aliceStart'));",
+                  "check('Wallet money uses decimal strings', () => {",
+                  "  pm.expect(wallet.balanceMinor).to.match(/^\\d+$/);",
+                  "  pm.expect(wallet.outstandingReceivableMinor).to.match(/^\\d+$/);",
+                  "  pm.expect(wallet.currency).to.equal('NGN');",
+                  "});",
+                  "const done = wallet.balanceMinor === expected && wallet.outstandingReceivableMinor === '0';",
+                  "const timer = 'sim_poll_' + pm.info.requestId;",
+                  "if (!done && Date.now() - Number(state.get(timer)) < Number(pm.variables.get('pollTimeoutMs'))) {",
+                  "  pm.execution.setNextRequest(pm.info.requestId);",
+                  "  setTimeout(() => {}, 250);",
+                  "} else {",
+                  "  check('Expected available ' + expected + ' and receivable 0', () => {",
+                  "    pm.expect(wallet.balanceMinor).to.equal(expected);",
+                  "    pm.expect(wallet.outstandingReceivableMinor).to.equal('0');",
+                  "  });",
+                  "  state.unset(timer);",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "id": "798d678a-5737-5bf2-90d7-a23b041e841f",
+          "name": "13. Accept success for 10000",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/webhooks/provider",
+            "description": "Signature is computed automatically from the exact final request bytes. HTTP 200 confirms durable inbox acceptance; wallet polling confirms processing.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"eventId\": \"{{sim_runId}}-success\",\n  \"type\": \"payment.succeeded\",\n  \"providerReference\": \"{{sim_providerReference}}\",\n  \"amountMinor\": 10000,\n  \"currency\": \"NGN\",\n  \"occurredAt\": \"{{sim_occurredAt}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const secret = pm.environment.get('webhookSecret');",
+                  "if (!secret || secret.length < 24) {",
+                  "  pm.test('Simulation configuration is valid', () => { throw new Error('Set webhookSecret locally to the running API WEBHOOK_SECRET (at least 24 characters).'); });",
+                  "  pm.execution.setNextRequest(null); pm.execution.skipRequest();",
+                  "}",
+                  "// Resolve the raw text once; sign and send exactly these UTF-8 bytes.",
+                  "const raw = pm.variables.replaceIn(pm.request.body.raw);",
+                  "pm.request.body.update(raw);",
+                  "function signed(signature) {",
+                  "  pm.request.headers.upsert({ key: 'X-Provider-Signature', value: signature });",
+                  "",
+                  "}",
+                  "if (typeof crypto !== 'undefined' && crypto.subtle && typeof TextEncoder !== 'undefined') {",
+                  "  // Keep the script active until the modern Postman Web Crypto operation finishes.",
+                  "  const pending = setInterval(() => {}, 100);",
+                  "  crypto.subtle.importKey('raw', new TextEncoder().encode(secret),",
+                  "    { name: 'HMAC', hash: 'SHA-256' }, false, ['sign'])",
+                  "    .then(key => crypto.subtle.sign('HMAC', key, new TextEncoder().encode(raw)))",
+                  "    .then(bytes => signed(Array.from(new Uint8Array(bytes), byte => byte.toString(16).padStart(2, '0')).join('')))",
+                  "    .catch(error => {",
+                  "      pm.test('HMAC signing succeeded', () => { throw error; });",
+                  "      pm.execution.setNextRequest(null); pm.execution.skipRequest();",
+                  "    }).finally(() => clearInterval(pending));",
+                  "} else {",
+                  "  // Newman 6 still supplies this built-in; modern Postman uses Web Crypto above.",
+                  "  signed(require('crypto-js').HmacSHA256(raw, secret).toString());",
+                  "}"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "function check(name, assertion) {",
+                  "  let failed = false;",
+                  "  pm.test(name, () => {",
+                  "    try { assertion(); } catch (error) { failed = true; throw error; }",
+                  "  });",
+                  "  if (failed) {",
+                  "    pm.execution.setNextRequest(null);",
+                  "    throw new Error('Simulation stopped: ' + name + '. Inspect the last response before retrying.');",
+                  "  }",
+                  "}",
+                  "const state = pm.collectionVariables;",
+                  "check('HTTP 200', () => pm.expect(pm.response.code).to.equal(200));",
+                  "check('Durably accepted; duplicate=false', () => pm.expect(pm.response.json()).to.deep.equal({ accepted: true, duplicate: false }));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "id": "e9e1c00f-4ce6-5c2d-88ad-7fc96389e1db",
+          "name": "14. Await success minus known 3000 refund",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/wallets/{{aliceUserId}}",
+            "description": "Polls until the expected committed wallet state appears, up to pollTimeoutMs. Use the full Collection Runner for automatic retries."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const key = 'sim_poll_' + pm.info.requestId;",
+                  "if (!pm.collectionVariables.get(key)) pm.collectionVariables.set(key, String(Date.now()));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "function check(name, assertion) {",
+                  "  let failed = false;",
+                  "  pm.test(name, () => {",
+                  "    try { assertion(); } catch (error) { failed = true; throw error; }",
+                  "  });",
+                  "  if (failed) {",
+                  "    pm.execution.setNextRequest(null);",
+                  "    throw new Error('Simulation stopped: ' + name + '. Inspect the last response before retrying.');",
+                  "  }",
+                  "}",
+                  "const state = pm.collectionVariables;",
+                  "check('HTTP 200', () => pm.expect(pm.response.code).to.equal(200));",
+                  "const wallet = pm.response.json();",
+                  "const expected = String(BigInt(state.get('sim_aliceStart')) + 7000n);",
+                  "check('Wallet money uses decimal strings', () => {",
+                  "  pm.expect(wallet.balanceMinor).to.match(/^\\d+$/);",
+                  "  pm.expect(wallet.outstandingReceivableMinor).to.match(/^\\d+$/);",
+                  "  pm.expect(wallet.currency).to.equal('NGN');",
+                  "});",
+                  "const done = wallet.balanceMinor === expected && wallet.outstandingReceivableMinor === '0';",
+                  "const timer = 'sim_poll_' + pm.info.requestId;",
+                  "if (!done && Date.now() - Number(state.get(timer)) < Number(pm.variables.get('pollTimeoutMs'))) {",
+                  "  pm.execution.setNextRequest(pm.info.requestId);",
+                  "  setTimeout(() => {}, 250);",
+                  "} else {",
+                  "  check('Expected available ' + expected + ' and receivable 0', () => {",
+                  "    pm.expect(wallet.balanceMinor).to.equal(expected);",
+                  "    pm.expect(wallet.outstandingReceivableMinor).to.equal('0');",
+                  "  });",
+                  "  state.unset(timer);",
+                  "  state.set('sim_checkpoint_credited', JSON.stringify(wallet));",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "id": "fc156996-cb41-5afc-8460-99de10465383",
+          "name": "15. Replay the same success event",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/webhooks/provider",
+            "description": "Signature is computed automatically from the exact final request bytes. HTTP 200 confirms durable inbox acceptance; wallet polling confirms processing.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"eventId\": \"{{sim_runId}}-success\",\n  \"type\": \"payment.succeeded\",\n  \"providerReference\": \"{{sim_providerReference}}\",\n  \"amountMinor\": 10000,\n  \"currency\": \"NGN\",\n  \"occurredAt\": \"{{sim_occurredAt}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const secret = pm.environment.get('webhookSecret');",
+                  "if (!secret || secret.length < 24) {",
+                  "  pm.test('Simulation configuration is valid', () => { throw new Error('Set webhookSecret locally to the running API WEBHOOK_SECRET (at least 24 characters).'); });",
+                  "  pm.execution.setNextRequest(null); pm.execution.skipRequest();",
+                  "}",
+                  "// Resolve the raw text once; sign and send exactly these UTF-8 bytes.",
+                  "const raw = pm.variables.replaceIn(pm.request.body.raw);",
+                  "pm.request.body.update(raw);",
+                  "function signed(signature) {",
+                  "  pm.request.headers.upsert({ key: 'X-Provider-Signature', value: signature });",
+                  "",
+                  "}",
+                  "if (typeof crypto !== 'undefined' && crypto.subtle && typeof TextEncoder !== 'undefined') {",
+                  "  // Keep the script active until the modern Postman Web Crypto operation finishes.",
+                  "  const pending = setInterval(() => {}, 100);",
+                  "  crypto.subtle.importKey('raw', new TextEncoder().encode(secret),",
+                  "    { name: 'HMAC', hash: 'SHA-256' }, false, ['sign'])",
+                  "    .then(key => crypto.subtle.sign('HMAC', key, new TextEncoder().encode(raw)))",
+                  "    .then(bytes => signed(Array.from(new Uint8Array(bytes), byte => byte.toString(16).padStart(2, '0')).join('')))",
+                  "    .catch(error => {",
+                  "      pm.test('HMAC signing succeeded', () => { throw error; });",
+                  "      pm.execution.setNextRequest(null); pm.execution.skipRequest();",
+                  "    }).finally(() => clearInterval(pending));",
+                  "} else {",
+                  "  // Newman 6 still supplies this built-in; modern Postman uses Web Crypto above.",
+                  "  signed(require('crypto-js').HmacSHA256(raw, secret).toString());",
+                  "}"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "function check(name, assertion) {",
+                  "  let failed = false;",
+                  "  pm.test(name, () => {",
+                  "    try { assertion(); } catch (error) { failed = true; throw error; }",
+                  "  });",
+                  "  if (failed) {",
+                  "    pm.execution.setNextRequest(null);",
+                  "    throw new Error('Simulation stopped: ' + name + '. Inspect the last response before retrying.');",
+                  "  }",
+                  "}",
+                  "const state = pm.collectionVariables;",
+                  "check('HTTP 200', () => pm.expect(pm.response.code).to.equal(200));",
+                  "check('Durably accepted; duplicate=true', () => pm.expect(pm.response.json()).to.deep.equal({ accepted: true, duplicate: true }));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "id": "d533649e-9ca9-5673-a7ba-84e2f68c7e9b",
+          "name": "16. New event ID for the same payment success",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/webhooks/provider",
+            "description": "Signature is computed automatically from the exact final request bytes. HTTP 200 confirms durable inbox acceptance; wallet polling confirms processing.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"eventId\": \"{{sim_runId}}-success-redelivery\",\n  \"type\": \"payment.succeeded\",\n  \"providerReference\": \"{{sim_providerReference}}\",\n  \"amountMinor\": 10000,\n  \"currency\": \"NGN\",\n  \"occurredAt\": \"{{sim_occurredAt}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const secret = pm.environment.get('webhookSecret');",
+                  "if (!secret || secret.length < 24) {",
+                  "  pm.test('Simulation configuration is valid', () => { throw new Error('Set webhookSecret locally to the running API WEBHOOK_SECRET (at least 24 characters).'); });",
+                  "  pm.execution.setNextRequest(null); pm.execution.skipRequest();",
+                  "}",
+                  "// Resolve the raw text once; sign and send exactly these UTF-8 bytes.",
+                  "const raw = pm.variables.replaceIn(pm.request.body.raw);",
+                  "pm.request.body.update(raw);",
+                  "function signed(signature) {",
+                  "  pm.request.headers.upsert({ key: 'X-Provider-Signature', value: signature });",
+                  "",
+                  "}",
+                  "if (typeof crypto !== 'undefined' && crypto.subtle && typeof TextEncoder !== 'undefined') {",
+                  "  // Keep the script active until the modern Postman Web Crypto operation finishes.",
+                  "  const pending = setInterval(() => {}, 100);",
+                  "  crypto.subtle.importKey('raw', new TextEncoder().encode(secret),",
+                  "    { name: 'HMAC', hash: 'SHA-256' }, false, ['sign'])",
+                  "    .then(key => crypto.subtle.sign('HMAC', key, new TextEncoder().encode(raw)))",
+                  "    .then(bytes => signed(Array.from(new Uint8Array(bytes), byte => byte.toString(16).padStart(2, '0')).join('')))",
+                  "    .catch(error => {",
+                  "      pm.test('HMAC signing succeeded', () => { throw error; });",
+                  "      pm.execution.setNextRequest(null); pm.execution.skipRequest();",
+                  "    }).finally(() => clearInterval(pending));",
+                  "} else {",
+                  "  // Newman 6 still supplies this built-in; modern Postman uses Web Crypto above.",
+                  "  signed(require('crypto-js').HmacSHA256(raw, secret).toString());",
+                  "}"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "function check(name, assertion) {",
+                  "  let failed = false;",
+                  "  pm.test(name, () => {",
+                  "    try { assertion(); } catch (error) { failed = true; throw error; }",
+                  "  });",
+                  "  if (failed) {",
+                  "    pm.execution.setNextRequest(null);",
+                  "    throw new Error('Simulation stopped: ' + name + '. Inspect the last response before retrying.');",
+                  "  }",
+                  "}",
+                  "const state = pm.collectionVariables;",
+                  "check('HTTP 200', () => pm.expect(pm.response.code).to.equal(200));",
+                  "check('Durably accepted; duplicate=false', () => pm.expect(pm.response.json()).to.deep.equal({ accepted: true, duplicate: false }));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "id": "5ac5d1fc-2811-53d0-9cc8-b24ea2030334",
+          "name": "17. New event ID for the same business refund",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/webhooks/provider",
+            "description": "Signature is computed automatically from the exact final request bytes. HTTP 200 confirms durable inbox acceptance; wallet polling confirms processing.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"eventId\": \"{{sim_runId}}-refund-redelivery\",\n  \"type\": \"payment.refunded\",\n  \"providerReference\": \"{{sim_providerReference}}\",\n  \"amountMinor\": 3000,\n  \"currency\": \"NGN\",\n  \"occurredAt\": \"{{sim_occurredAt}}\",\n  \"refundId\": \"{{sim_runId}}-refund-before-success\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const secret = pm.environment.get('webhookSecret');",
+                  "if (!secret || secret.length < 24) {",
+                  "  pm.test('Simulation configuration is valid', () => { throw new Error('Set webhookSecret locally to the running API WEBHOOK_SECRET (at least 24 characters).'); });",
+                  "  pm.execution.setNextRequest(null); pm.execution.skipRequest();",
+                  "}",
+                  "// Resolve the raw text once; sign and send exactly these UTF-8 bytes.",
+                  "const raw = pm.variables.replaceIn(pm.request.body.raw);",
+                  "pm.request.body.update(raw);",
+                  "function signed(signature) {",
+                  "  pm.request.headers.upsert({ key: 'X-Provider-Signature', value: signature });",
+                  "",
+                  "}",
+                  "if (typeof crypto !== 'undefined' && crypto.subtle && typeof TextEncoder !== 'undefined') {",
+                  "  // Keep the script active until the modern Postman Web Crypto operation finishes.",
+                  "  const pending = setInterval(() => {}, 100);",
+                  "  crypto.subtle.importKey('raw', new TextEncoder().encode(secret),",
+                  "    { name: 'HMAC', hash: 'SHA-256' }, false, ['sign'])",
+                  "    .then(key => crypto.subtle.sign('HMAC', key, new TextEncoder().encode(raw)))",
+                  "    .then(bytes => signed(Array.from(new Uint8Array(bytes), byte => byte.toString(16).padStart(2, '0')).join('')))",
+                  "    .catch(error => {",
+                  "      pm.test('HMAC signing succeeded', () => { throw error; });",
+                  "      pm.execution.setNextRequest(null); pm.execution.skipRequest();",
+                  "    }).finally(() => clearInterval(pending));",
+                  "} else {",
+                  "  // Newman 6 still supplies this built-in; modern Postman uses Web Crypto above.",
+                  "  signed(require('crypto-js').HmacSHA256(raw, secret).toString());",
+                  "}"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "function check(name, assertion) {",
+                  "  let failed = false;",
+                  "  pm.test(name, () => {",
+                  "    try { assertion(); } catch (error) { failed = true; throw error; }",
+                  "  });",
+                  "  if (failed) {",
+                  "    pm.execution.setNextRequest(null);",
+                  "    throw new Error('Simulation stopped: ' + name + '. Inspect the last response before retrying.');",
+                  "  }",
+                  "}",
+                  "const state = pm.collectionVariables;",
+                  "check('HTTP 200', () => pm.expect(pm.response.code).to.equal(200));",
+                  "check('Durably accepted; duplicate=false', () => pm.expect(pm.response.json()).to.deep.equal({ accepted: true, duplicate: false }));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "id": "fcd5c809-f45e-5a25-9cf3-f99f7bb7edbc",
+          "name": "18. Same event ID with changed amount conflicts",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/webhooks/provider",
+            "description": "Signature is computed automatically from the exact final request bytes. HTTP 200 confirms durable inbox acceptance; wallet polling confirms processing.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"eventId\": \"{{sim_runId}}-success\",\n  \"type\": \"payment.succeeded\",\n  \"providerReference\": \"{{sim_providerReference}}\",\n  \"amountMinor\": 9999,\n  \"currency\": \"NGN\",\n  \"occurredAt\": \"{{sim_occurredAt}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const secret = pm.environment.get('webhookSecret');",
+                  "if (!secret || secret.length < 24) {",
+                  "  pm.test('Simulation configuration is valid', () => { throw new Error('Set webhookSecret locally to the running API WEBHOOK_SECRET (at least 24 characters).'); });",
+                  "  pm.execution.setNextRequest(null); pm.execution.skipRequest();",
+                  "}",
+                  "// Resolve the raw text once; sign and send exactly these UTF-8 bytes.",
+                  "const raw = pm.variables.replaceIn(pm.request.body.raw);",
+                  "pm.request.body.update(raw);",
+                  "function signed(signature) {",
+                  "  pm.request.headers.upsert({ key: 'X-Provider-Signature', value: signature });",
+                  "",
+                  "}",
+                  "if (typeof crypto !== 'undefined' && crypto.subtle && typeof TextEncoder !== 'undefined') {",
+                  "  // Keep the script active until the modern Postman Web Crypto operation finishes.",
+                  "  const pending = setInterval(() => {}, 100);",
+                  "  crypto.subtle.importKey('raw', new TextEncoder().encode(secret),",
+                  "    { name: 'HMAC', hash: 'SHA-256' }, false, ['sign'])",
+                  "    .then(key => crypto.subtle.sign('HMAC', key, new TextEncoder().encode(raw)))",
+                  "    .then(bytes => signed(Array.from(new Uint8Array(bytes), byte => byte.toString(16).padStart(2, '0')).join('')))",
+                  "    .catch(error => {",
+                  "      pm.test('HMAC signing succeeded', () => { throw error; });",
+                  "      pm.execution.setNextRequest(null); pm.execution.skipRequest();",
+                  "    }).finally(() => clearInterval(pending));",
+                  "} else {",
+                  "  // Newman 6 still supplies this built-in; modern Postman uses Web Crypto above.",
+                  "  signed(require('crypto-js').HmacSHA256(raw, secret).toString());",
+                  "}"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "function check(name, assertion) {",
+                  "  let failed = false;",
+                  "  pm.test(name, () => {",
+                  "    try { assertion(); } catch (error) { failed = true; throw error; }",
+                  "  });",
+                  "  if (failed) {",
+                  "    pm.execution.setNextRequest(null);",
+                  "    throw new Error('Simulation stopped: ' + name + '. Inspect the last response before retrying.');",
+                  "  }",
+                  "}",
+                  "const state = pm.collectionVariables;",
+                  "check('HTTP 409', () => pm.expect(pm.response.code).to.equal(409));",
+                  "check('Event identity conflict', () => pm.expect(pm.response.json().error.code).to.equal('EVENT_ID_CONFLICT'));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "03 — Competing transfers and idempotency",
+      "description": "Launch three HTTP calls concurrently: two distinct-key transfers plus a duplicate of the first key. Each would leave 2000; together they exceed available funds. Exactly one must succeed. This is an HTTP demonstration; deterministic database overlap is covered by integration tests.",
+      "item": [
+        {
+          "id": "1d1b8c7e-ffe0-56df-a55b-4ea8d08bada6",
+          "name": "19. Race two independent-key transfers",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/wallets/{{aliceUserId}}",
+            "description": "The post-response script sends THREE concurrent real POST /transfers calls: two distinct keys, with one key repeated. The GET response shown in Body is the pre-race snapshot; Tests contain the race results."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "function check(name, assertion) {",
+                  "  let failed = false;",
+                  "  pm.test(name, () => {",
+                  "    try { assertion(); } catch (error) { failed = true; throw error; }",
+                  "  });",
+                  "  if (failed) {",
+                  "    pm.execution.setNextRequest(null);",
+                  "    throw new Error('Simulation stopped: ' + name + '. Inspect the last response before retrying.');",
+                  "  }",
+                  "}",
+                  "const state = pm.collectionVariables;",
+                  "check('HTTP 200', () => pm.expect(pm.response.code).to.equal(200));",
+                  "check('Available before competing transfers', () => pm.expect(pm.response.json().balanceMinor).to.equal((BigInt(state.get('sim_aliceStart')) + 7000n).toString()));",
+                  "const body = JSON.stringify({ fromUserId: pm.variables.get('aliceUserId'), toUserId: pm.variables.get('bobUserId'),",
+                  "  amountMinor: Number(state.get('sim_spendAmount')), currency: 'NGN' });",
+                  "state.set('sim_transferBody', body);",
+                  "const results = new Array(3);",
+                  "let remaining = 3;",
+                  "['race-a', 'race-a', 'race-b'].forEach((suffix, index) => {",
+                  "  const key = state.get('sim_runId') + '-' + suffix;",
+                  "  pm.sendRequest({ url: pm.variables.get('baseUrl') + '/transfers', method: 'POST',",
+                  "    header: { 'Content-Type': 'application/json', 'Idempotency-Key': key }, body: { mode: 'raw', raw: body } },",
+                  "    (error, response) => {",
+                  "      check('Concurrent request completed', () => pm.expect(error).to.equal(null));",
+                  "      results[index] = { key, response };",
+                  "      if (--remaining !== 0) return;",
+                  "const firstA = results[0], secondA = results[1], firstB = results[2];",
+                  "check('Simultaneous same-key calls return identical status, bytes and content type', () => {",
+                  "  pm.expect(firstA.response.code).to.equal(secondA.response.code);",
+                  "  pm.expect(firstA.response.text()).to.equal(secondA.response.text());",
+                  "  pm.expect(firstA.response.headers.get('Content-Type')).to.equal(secondA.response.headers.get('Content-Type'));",
+                  "});",
+                  "check('Exactly one distinct-key transfer succeeds and one is rejected', () => pm.expect([firstA.response.code, firstB.response.code].sort()).to.deep.equal([201, 409]));",
+                  "const winner = results.find(r => r.response.code === 201);",
+                  "const loser = results.find(r => r.response.code === 409);",
+                  "check('Rejected competitor has insufficient funds', () => pm.expect(loser.response.json().error.code).to.equal('INSUFFICIENT_FUNDS'));",
+                  "state.set('sim_winnerKey', winner.key); state.set('sim_loserKey', loser.key);",
+                  "state.set('sim_transferResponse', winner.response.text());",
+                  "state.set('sim_transferContentType', winner.response.headers.get('Content-Type'));",
+                  "state.set('sim_insufficientResponse', loser.response.text());",
+                  "state.set('sim_spendTransferId', winner.response.json().id);",
+                  "    });",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "id": "4be8c5b3-d353-5c27-8b3a-f8b1eb31f488",
+          "name": "20. Verify available 2000 after one winning transfer",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/wallets/{{aliceUserId}}",
+            "description": "Polls until the expected committed wallet state appears, up to pollTimeoutMs. Use the full Collection Runner for automatic retries."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const key = 'sim_poll_' + pm.info.requestId;",
+                  "if (!pm.collectionVariables.get(key)) pm.collectionVariables.set(key, String(Date.now()));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "function check(name, assertion) {",
+                  "  let failed = false;",
+                  "  pm.test(name, () => {",
+                  "    try { assertion(); } catch (error) { failed = true; throw error; }",
+                  "  });",
+                  "  if (failed) {",
+                  "    pm.execution.setNextRequest(null);",
+                  "    throw new Error('Simulation stopped: ' + name + '. Inspect the last response before retrying.');",
+                  "  }",
+                  "}",
+                  "const state = pm.collectionVariables;",
+                  "check('HTTP 200', () => pm.expect(pm.response.code).to.equal(200));",
+                  "const wallet = pm.response.json();",
+                  "const expected = String('2000');",
+                  "check('Wallet money uses decimal strings', () => {",
+                  "  pm.expect(wallet.balanceMinor).to.match(/^\\d+$/);",
+                  "  pm.expect(wallet.outstandingReceivableMinor).to.match(/^\\d+$/);",
+                  "  pm.expect(wallet.currency).to.equal('NGN');",
+                  "});",
+                  "const done = wallet.balanceMinor === expected && wallet.outstandingReceivableMinor === '0';",
+                  "const timer = 'sim_poll_' + pm.info.requestId;",
+                  "if (!done && Date.now() - Number(state.get(timer)) < Number(pm.variables.get('pollTimeoutMs'))) {",
+                  "  pm.execution.setNextRequest(pm.info.requestId);",
+                  "  setTimeout(() => {}, 250);",
+                  "} else {",
+                  "  check('Expected available ' + expected + ' and receivable 0', () => {",
+                  "    pm.expect(wallet.balanceMinor).to.equal(expected);",
+                  "    pm.expect(wallet.outstandingReceivableMinor).to.equal('0');",
+                  "  });",
+                  "  state.unset(timer);",
+                  "  state.set('sim_checkpoint_spent', JSON.stringify(wallet));",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "id": "c059a078-463d-553f-ada7-eb5321924766",
+          "name": "21. Exact replay of the winning transfer",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Idempotency-Key",
+                "value": "{{sim_winnerKey}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/transfers",
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"fromUserId\": \"{{aliceUserId}}\",\n  \"toUserId\": \"{{bobUserId}}\",\n  \"amountMinor\": {{sim_spendAmount}},\n  \"currency\": \"NGN\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "function check(name, assertion) {",
+                  "  let failed = false;",
+                  "  pm.test(name, () => {",
+                  "    try { assertion(); } catch (error) { failed = true; throw error; }",
+                  "  });",
+                  "  if (failed) {",
+                  "    pm.execution.setNextRequest(null);",
+                  "    throw new Error('Simulation stopped: ' + name + '. Inspect the last response before retrying.');",
+                  "  }",
+                  "}",
+                  "const state = pm.collectionVariables;",
+                  "check('HTTP 201', () => pm.expect(pm.response.code).to.equal(201));",
+                  "check('Original serialized bytes', () => pm.expect(pm.response.text()).to.equal(state.get('sim_transferResponse')));",
+                  "check('Original content type', () => pm.expect(pm.response.headers.get('Content-Type')).to.equal(state.get('sim_transferContentType')));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "id": "6c216004-42a8-50a4-b0c7-f1bad81b78e3",
+          "name": "22. Conflicting body with the winning key",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Idempotency-Key",
+                "value": "{{sim_winnerKey}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/transfers",
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"fromUserId\": \"{{aliceUserId}}\",\n  \"toUserId\": \"{{bobUserId}}\",\n  \"amountMinor\": {{sim_conflictingAmount}},\n  \"currency\": \"NGN\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.collectionVariables.set('sim_conflictingAmount', (BigInt(pm.collectionVariables.get('sim_spendAmount')) - 1n).toString());"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "function check(name, assertion) {",
+                  "  let failed = false;",
+                  "  pm.test(name, () => {",
+                  "    try { assertion(); } catch (error) { failed = true; throw error; }",
+                  "  });",
+                  "  if (failed) {",
+                  "    pm.execution.setNextRequest(null);",
+                  "    throw new Error('Simulation stopped: ' + name + '. Inspect the last response before retrying.');",
+                  "  }",
+                  "}",
+                  "const state = pm.collectionVariables;",
+                  "check('HTTP 409', () => pm.expect(pm.response.code).to.equal(409));",
+                  "check('IDEMPOTENCY_CONFLICT', () => pm.expect(pm.response.json().error.code).to.equal('IDEMPOTENCY_CONFLICT'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "id": "2cb3a456-9de1-5f6f-a183-2562b8b1c585",
+          "name": "23. Reject cross-currency destination",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Idempotency-Key",
+                "value": "{{sim_runId}}-currency"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/transfers",
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"fromUserId\": \"{{aliceUserId}}\",\n  \"toUserId\": \"{{charlieUserId}}\",\n  \"amountMinor\": 1,\n  \"currency\": \"NGN\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "function check(name, assertion) {",
+                  "  let failed = false;",
+                  "  pm.test(name, () => {",
+                  "    try { assertion(); } catch (error) { failed = true; throw error; }",
+                  "  });",
+                  "  if (failed) {",
+                  "    pm.execution.setNextRequest(null);",
+                  "    throw new Error('Simulation stopped: ' + name + '. Inspect the last response before retrying.');",
+                  "  }",
+                  "}",
+                  "const state = pm.collectionVariables;",
+                  "check('HTTP 422', () => pm.expect(pm.response.code).to.equal(422));",
+                  "check('CURRENCY_MISMATCH', () => pm.expect(pm.response.json().error.code).to.equal('CURRENCY_MISMATCH'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "id": "d4fbe974-80ee-578d-a8b0-a61db83c5f24",
+          "name": "24. Reject fractional money",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Idempotency-Key",
+                "value": "{{sim_runId}}-fraction"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/transfers",
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"fromUserId\": \"{{aliceUserId}}\",\n  \"toUserId\": \"{{bobUserId}}\",\n  \"amountMinor\": 0.5,\n  \"currency\": \"NGN\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "function check(name, assertion) {",
+                  "  let failed = false;",
+                  "  pm.test(name, () => {",
+                  "    try { assertion(); } catch (error) { failed = true; throw error; }",
+                  "  });",
+                  "  if (failed) {",
+                  "    pm.execution.setNextRequest(null);",
+                  "    throw new Error('Simulation stopped: ' + name + '. Inspect the last response before retrying.');",
+                  "  }",
+                  "}",
+                  "const state = pm.collectionVariables;",
+                  "check('HTTP 400', () => pm.expect(pm.response.code).to.equal(400));",
+                  "check('INVALID_AMOUNT', () => pm.expect(pm.response.json().error.code).to.equal('INVALID_AMOUNT'));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "04 — Spent refund and outstanding receivable",
+      "description": "Refund another 5000: recover the remaining 2000 and record 3000 receivable. An incoming transfer of 4000 clears the debt and leaves 1000 available.",
+      "item": [
+        {
+          "id": "a3282fe4-9294-5146-88a9-21b897e35921",
+          "name": "25. Refund 5000 after spending",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/webhooks/provider",
+            "description": "Signature is computed automatically from the exact final request bytes. HTTP 200 confirms durable inbox acceptance; wallet polling confirms processing.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"eventId\": \"{{sim_runId}}-spent-refund\",\n  \"type\": \"payment.refunded\",\n  \"providerReference\": \"{{sim_providerReference}}\",\n  \"amountMinor\": 5000,\n  \"currency\": \"NGN\",\n  \"occurredAt\": \"{{sim_occurredAt}}\",\n  \"refundId\": \"{{sim_runId}}-refund-after-spending\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const secret = pm.environment.get('webhookSecret');",
+                  "if (!secret || secret.length < 24) {",
+                  "  pm.test('Simulation configuration is valid', () => { throw new Error('Set webhookSecret locally to the running API WEBHOOK_SECRET (at least 24 characters).'); });",
+                  "  pm.execution.setNextRequest(null); pm.execution.skipRequest();",
+                  "}",
+                  "// Resolve the raw text once; sign and send exactly these UTF-8 bytes.",
+                  "const raw = pm.variables.replaceIn(pm.request.body.raw);",
+                  "pm.request.body.update(raw);",
+                  "function signed(signature) {",
+                  "  pm.request.headers.upsert({ key: 'X-Provider-Signature', value: signature });",
+                  "",
+                  "}",
+                  "if (typeof crypto !== 'undefined' && crypto.subtle && typeof TextEncoder !== 'undefined') {",
+                  "  // Keep the script active until the modern Postman Web Crypto operation finishes.",
+                  "  const pending = setInterval(() => {}, 100);",
+                  "  crypto.subtle.importKey('raw', new TextEncoder().encode(secret),",
+                  "    { name: 'HMAC', hash: 'SHA-256' }, false, ['sign'])",
+                  "    .then(key => crypto.subtle.sign('HMAC', key, new TextEncoder().encode(raw)))",
+                  "    .then(bytes => signed(Array.from(new Uint8Array(bytes), byte => byte.toString(16).padStart(2, '0')).join('')))",
+                  "    .catch(error => {",
+                  "      pm.test('HMAC signing succeeded', () => { throw error; });",
+                  "      pm.execution.setNextRequest(null); pm.execution.skipRequest();",
+                  "    }).finally(() => clearInterval(pending));",
+                  "} else {",
+                  "  // Newman 6 still supplies this built-in; modern Postman uses Web Crypto above.",
+                  "  signed(require('crypto-js').HmacSHA256(raw, secret).toString());",
+                  "}"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "function check(name, assertion) {",
+                  "  let failed = false;",
+                  "  pm.test(name, () => {",
+                  "    try { assertion(); } catch (error) { failed = true; throw error; }",
+                  "  });",
+                  "  if (failed) {",
+                  "    pm.execution.setNextRequest(null);",
+                  "    throw new Error('Simulation stopped: ' + name + '. Inspect the last response before retrying.');",
+                  "  }",
+                  "}",
+                  "const state = pm.collectionVariables;",
+                  "check('HTTP 200', () => pm.expect(pm.response.code).to.equal(200));",
+                  "check('Durably accepted; duplicate=false', () => pm.expect(pm.response.json()).to.deep.equal({ accepted: true, duplicate: false }));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "id": "83c4268b-f9e4-5f15-ab89-435ebd3a0dab",
+          "name": "26. Await wallet 0 and receivable 3000",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/wallets/{{aliceUserId}}",
+            "description": "Polls until the expected committed wallet state appears, up to pollTimeoutMs. Use the full Collection Runner for automatic retries."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const key = 'sim_poll_' + pm.info.requestId;",
+                  "if (!pm.collectionVariables.get(key)) pm.collectionVariables.set(key, String(Date.now()));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "function check(name, assertion) {",
+                  "  let failed = false;",
+                  "  pm.test(name, () => {",
+                  "    try { assertion(); } catch (error) { failed = true; throw error; }",
+                  "  });",
+                  "  if (failed) {",
+                  "    pm.execution.setNextRequest(null);",
+                  "    throw new Error('Simulation stopped: ' + name + '. Inspect the last response before retrying.');",
+                  "  }",
+                  "}",
+                  "const state = pm.collectionVariables;",
+                  "check('HTTP 200', () => pm.expect(pm.response.code).to.equal(200));",
+                  "const wallet = pm.response.json();",
+                  "const expected = String('0');",
+                  "check('Wallet money uses decimal strings', () => {",
+                  "  pm.expect(wallet.balanceMinor).to.match(/^\\d+$/);",
+                  "  pm.expect(wallet.outstandingReceivableMinor).to.match(/^\\d+$/);",
+                  "  pm.expect(wallet.currency).to.equal('NGN');",
+                  "});",
+                  "const done = wallet.balanceMinor === expected && wallet.outstandingReceivableMinor === '3000';",
+                  "const timer = 'sim_poll_' + pm.info.requestId;",
+                  "if (!done && Date.now() - Number(state.get(timer)) < Number(pm.variables.get('pollTimeoutMs'))) {",
+                  "  pm.execution.setNextRequest(pm.info.requestId);",
+                  "  setTimeout(() => {}, 250);",
+                  "} else {",
+                  "  check('Expected available ' + expected + ' and receivable 3000', () => {",
+                  "    pm.expect(wallet.balanceMinor).to.equal(expected);",
+                  "    pm.expect(wallet.outstandingReceivableMinor).to.equal('3000');",
+                  "  });",
+                  "  state.unset(timer);",
+                  "  state.set('sim_checkpoint_receivable', JSON.stringify(wallet));",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "id": "980f219a-3a5a-5b99-b9ec-60d9a46a9583",
+          "name": "27. Incoming 4000 recovers debt",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Idempotency-Key",
+                "value": "{{sim_runId}}-recovery"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/transfers",
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"fromUserId\": \"{{bobUserId}}\",\n  \"toUserId\": \"{{aliceUserId}}\",\n  \"amountMinor\": 4000,\n  \"currency\": \"NGN\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "function check(name, assertion) {",
+                  "  let failed = false;",
+                  "  pm.test(name, () => {",
+                  "    try { assertion(); } catch (error) { failed = true; throw error; }",
+                  "  });",
+                  "  if (failed) {",
+                  "    pm.execution.setNextRequest(null);",
+                  "    throw new Error('Simulation stopped: ' + name + '. Inspect the last response before retrying.');",
+                  "  }",
+                  "}",
+                  "const state = pm.collectionVariables;",
+                  "check('HTTP 201', () => pm.expect(pm.response.code).to.equal(201));",
+                  "state.set('sim_recoveryTransferId', pm.response.json().id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "id": "358537ff-145e-5107-a8ae-7fe67e05134b",
+          "name": "28. Verify available 1000 and receivable 0",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/wallets/{{aliceUserId}}",
+            "description": "Polls until the expected committed wallet state appears, up to pollTimeoutMs. Use the full Collection Runner for automatic retries."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const key = 'sim_poll_' + pm.info.requestId;",
+                  "if (!pm.collectionVariables.get(key)) pm.collectionVariables.set(key, String(Date.now()));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "function check(name, assertion) {",
+                  "  let failed = false;",
+                  "  pm.test(name, () => {",
+                  "    try { assertion(); } catch (error) { failed = true; throw error; }",
+                  "  });",
+                  "  if (failed) {",
+                  "    pm.execution.setNextRequest(null);",
+                  "    throw new Error('Simulation stopped: ' + name + '. Inspect the last response before retrying.');",
+                  "  }",
+                  "}",
+                  "const state = pm.collectionVariables;",
+                  "check('HTTP 200', () => pm.expect(pm.response.code).to.equal(200));",
+                  "const wallet = pm.response.json();",
+                  "const expected = String('1000');",
+                  "check('Wallet money uses decimal strings', () => {",
+                  "  pm.expect(wallet.balanceMinor).to.match(/^\\d+$/);",
+                  "  pm.expect(wallet.outstandingReceivableMinor).to.match(/^\\d+$/);",
+                  "  pm.expect(wallet.currency).to.equal('NGN');",
+                  "});",
+                  "const done = wallet.balanceMinor === expected && wallet.outstandingReceivableMinor === '0';",
+                  "const timer = 'sim_poll_' + pm.info.requestId;",
+                  "if (!done && Date.now() - Number(state.get(timer)) < Number(pm.variables.get('pollTimeoutMs'))) {",
+                  "  pm.execution.setNextRequest(pm.info.requestId);",
+                  "  setTimeout(() => {}, 250);",
+                  "} else {",
+                  "  check('Expected available ' + expected + ' and receivable 0', () => {",
+                  "    pm.expect(wallet.balanceMinor).to.equal(expected);",
+                  "    pm.expect(wallet.outstandingReceivableMinor).to.equal('0');",
+                  "  });",
+                  "  state.unset(timer);",
+                  "  state.set('sim_checkpoint_recovered', JSON.stringify(wallet));",
+                  "}"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "05 — Restore balances and inspect accounting",
+      "description": "Return the remaining demo transfer funds and refund the remaining 2000 of the top-up. A successful run restores both NGN wallets to their starting balances, with no receivable. Ledger/inbox history remains permanent.",
+      "item": [
+        {
+          "id": "cf5a23ba-b7a5-5b49-9e07-285b61b6640c",
+          "name": "29. Return remaining transfer funds to Alice",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Idempotency-Key",
+                "value": "{{sim_runId}}-restore"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/transfers",
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"fromUserId\": \"{{bobUserId}}\",\n  \"toUserId\": \"{{aliceUserId}}\",\n  \"amountMinor\": {{sim_restoreAmount}},\n  \"currency\": \"NGN\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "function check(name, assertion) {",
+                  "  let failed = false;",
+                  "  pm.test(name, () => {",
+                  "    try { assertion(); } catch (error) { failed = true; throw error; }",
+                  "  });",
+                  "  if (failed) {",
+                  "    pm.execution.setNextRequest(null);",
+                  "    throw new Error('Simulation stopped: ' + name + '. Inspect the last response before retrying.');",
+                  "  }",
+                  "}",
+                  "const state = pm.collectionVariables;",
+                  "check('HTTP 201', () => pm.expect(pm.response.code).to.equal(201));",
+                  "state.set('sim_restoreTransferId', pm.response.json().id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "id": "5ed6d62a-1f58-5a7a-af33-68ce3ab09119",
+          "name": "30. Refund final 2000 to fully reverse the top-up",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/webhooks/provider",
+            "description": "Signature is computed automatically from the exact final request bytes. HTTP 200 confirms durable inbox acceptance; wallet polling confirms processing.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"eventId\": \"{{sim_runId}}-final-refund\",\n  \"type\": \"payment.refunded\",\n  \"providerReference\": \"{{sim_providerReference}}\",\n  \"amountMinor\": 2000,\n  \"currency\": \"NGN\",\n  \"occurredAt\": \"{{sim_occurredAt}}\",\n  \"refundId\": \"{{sim_runId}}-refund-final\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const secret = pm.environment.get('webhookSecret');",
+                  "if (!secret || secret.length < 24) {",
+                  "  pm.test('Simulation configuration is valid', () => { throw new Error('Set webhookSecret locally to the running API WEBHOOK_SECRET (at least 24 characters).'); });",
+                  "  pm.execution.setNextRequest(null); pm.execution.skipRequest();",
+                  "}",
+                  "// Resolve the raw text once; sign and send exactly these UTF-8 bytes.",
+                  "const raw = pm.variables.replaceIn(pm.request.body.raw);",
+                  "pm.request.body.update(raw);",
+                  "function signed(signature) {",
+                  "  pm.request.headers.upsert({ key: 'X-Provider-Signature', value: signature });",
+                  "",
+                  "}",
+                  "if (typeof crypto !== 'undefined' && crypto.subtle && typeof TextEncoder !== 'undefined') {",
+                  "  // Keep the script active until the modern Postman Web Crypto operation finishes.",
+                  "  const pending = setInterval(() => {}, 100);",
+                  "  crypto.subtle.importKey('raw', new TextEncoder().encode(secret),",
+                  "    { name: 'HMAC', hash: 'SHA-256' }, false, ['sign'])",
+                  "    .then(key => crypto.subtle.sign('HMAC', key, new TextEncoder().encode(raw)))",
+                  "    .then(bytes => signed(Array.from(new Uint8Array(bytes), byte => byte.toString(16).padStart(2, '0')).join('')))",
+                  "    .catch(error => {",
+                  "      pm.test('HMAC signing succeeded', () => { throw error; });",
+                  "      pm.execution.setNextRequest(null); pm.execution.skipRequest();",
+                  "    }).finally(() => clearInterval(pending));",
+                  "} else {",
+                  "  // Newman 6 still supplies this built-in; modern Postman uses Web Crypto above.",
+                  "  signed(require('crypto-js').HmacSHA256(raw, secret).toString());",
+                  "}"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "function check(name, assertion) {",
+                  "  let failed = false;",
+                  "  pm.test(name, () => {",
+                  "    try { assertion(); } catch (error) { failed = true; throw error; }",
+                  "  });",
+                  "  if (failed) {",
+                  "    pm.execution.setNextRequest(null);",
+                  "    throw new Error('Simulation stopped: ' + name + '. Inspect the last response before retrying.');",
+                  "  }",
+                  "}",
+                  "const state = pm.collectionVariables;",
+                  "check('HTTP 200', () => pm.expect(pm.response.code).to.equal(200));",
+                  "check('Durably accepted; duplicate=false', () => pm.expect(pm.response.json()).to.deep.equal({ accepted: true, duplicate: false }));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "id": "bb379c0c-a202-5f22-a40b-07c91db21e49",
+          "name": "31. Await Alice original balance and zero debt",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/wallets/{{aliceUserId}}",
+            "description": "Polls until the expected committed wallet state appears, up to pollTimeoutMs. Use the full Collection Runner for automatic retries."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const key = 'sim_poll_' + pm.info.requestId;",
+                  "if (!pm.collectionVariables.get(key)) pm.collectionVariables.set(key, String(Date.now()));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "function check(name, assertion) {",
+                  "  let failed = false;",
+                  "  pm.test(name, () => {",
+                  "    try { assertion(); } catch (error) { failed = true; throw error; }",
+                  "  });",
+                  "  if (failed) {",
+                  "    pm.execution.setNextRequest(null);",
+                  "    throw new Error('Simulation stopped: ' + name + '. Inspect the last response before retrying.');",
+                  "  }",
+                  "}",
+                  "const state = pm.collectionVariables;",
+                  "check('HTTP 200', () => pm.expect(pm.response.code).to.equal(200));",
+                  "const wallet = pm.response.json();",
+                  "const expected = String(state.get('sim_aliceStart'));",
+                  "check('Wallet money uses decimal strings', () => {",
+                  "  pm.expect(wallet.balanceMinor).to.match(/^\\d+$/);",
+                  "  pm.expect(wallet.outstandingReceivableMinor).to.match(/^\\d+$/);",
+                  "  pm.expect(wallet.currency).to.equal('NGN');",
+                  "});",
+                  "const done = wallet.balanceMinor === expected && wallet.outstandingReceivableMinor === '0';",
+                  "const timer = 'sim_poll_' + pm.info.requestId;",
+                  "if (!done && Date.now() - Number(state.get(timer)) < Number(pm.variables.get('pollTimeoutMs'))) {",
+                  "  pm.execution.setNextRequest(pm.info.requestId);",
+                  "  setTimeout(() => {}, 250);",
+                  "} else {",
+                  "  check('Expected available ' + expected + ' and receivable 0', () => {",
+                  "    pm.expect(wallet.balanceMinor).to.equal(expected);",
+                  "    pm.expect(wallet.outstandingReceivableMinor).to.equal('0');",
+                  "  });",
+                  "  state.unset(timer);",
+                  "  state.set('sim_checkpoint_restored', JSON.stringify(wallet));",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "id": "dfe24f29-6850-59d7-b6c9-cc879405d838",
+          "name": "32. Verify Bob original balance and zero debt",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/wallets/{{bobUserId}}",
+            "description": "Polls until the expected committed wallet state appears, up to pollTimeoutMs. Use the full Collection Runner for automatic retries."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const key = 'sim_poll_' + pm.info.requestId;",
+                  "if (!pm.collectionVariables.get(key)) pm.collectionVariables.set(key, String(Date.now()));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "function check(name, assertion) {",
+                  "  let failed = false;",
+                  "  pm.test(name, () => {",
+                  "    try { assertion(); } catch (error) { failed = true; throw error; }",
+                  "  });",
+                  "  if (failed) {",
+                  "    pm.execution.setNextRequest(null);",
+                  "    throw new Error('Simulation stopped: ' + name + '. Inspect the last response before retrying.');",
+                  "  }",
+                  "}",
+                  "const state = pm.collectionVariables;",
+                  "check('HTTP 200', () => pm.expect(pm.response.code).to.equal(200));",
+                  "const wallet = pm.response.json();",
+                  "const expected = String(state.get('sim_bobStart'));",
+                  "check('Wallet money uses decimal strings', () => {",
+                  "  pm.expect(wallet.balanceMinor).to.match(/^\\d+$/);",
+                  "  pm.expect(wallet.outstandingReceivableMinor).to.match(/^\\d+$/);",
+                  "  pm.expect(wallet.currency).to.equal('NGN');",
+                  "});",
+                  "const done = wallet.balanceMinor === expected && wallet.outstandingReceivableMinor === '0';",
+                  "const timer = 'sim_poll_' + pm.info.requestId;",
+                  "if (!done && Date.now() - Number(state.get(timer)) < Number(pm.variables.get('pollTimeoutMs'))) {",
+                  "  pm.execution.setNextRequest(pm.info.requestId);",
+                  "  setTimeout(() => {}, 250);",
+                  "} else {",
+                  "  check('Expected available ' + expected + ' and receivable 0', () => {",
+                  "    pm.expect(wallet.balanceMinor).to.equal(expected);",
+                  "    pm.expect(wallet.outstandingReceivableMinor).to.equal('0');",
+                  "  });",
+                  "  state.unset(timer);",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "id": "df548e55-094f-5462-b8e8-9c6775259bbf",
+          "name": "33. Original insufficient-funds decision still replays",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Idempotency-Key",
+                "value": "{{sim_loserKey}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/transfers",
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"fromUserId\": \"{{aliceUserId}}\",\n  \"toUserId\": \"{{bobUserId}}\",\n  \"amountMinor\": {{sim_spendAmount}},\n  \"currency\": \"NGN\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "function check(name, assertion) {",
+                  "  let failed = false;",
+                  "  pm.test(name, () => {",
+                  "    try { assertion(); } catch (error) { failed = true; throw error; }",
+                  "  });",
+                  "  if (failed) {",
+                  "    pm.execution.setNextRequest(null);",
+                  "    throw new Error('Simulation stopped: ' + name + '. Inspect the last response before retrying.');",
+                  "  }",
+                  "}",
+                  "const state = pm.collectionVariables;",
+                  "check('HTTP 409', () => pm.expect(pm.response.code).to.equal(409));",
+                  "check('INSUFFICIENT_FUNDS', () => pm.expect(pm.response.json().error.code).to.equal('INSUFFICIENT_FUNDS'));",
+                  "check('Original rejected response bytes', () => pm.expect(pm.response.text()).to.equal(state.get('sim_insufficientResponse')));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "id": "07d0172f-55e4-593b-aa4e-c86ffbe0cddd",
+          "name": "34. Charlie USD wallet stayed unchanged",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/wallets/{{charlieUserId}}",
+            "description": ""
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "function check(name, assertion) {",
+                  "  let failed = false;",
+                  "  pm.test(name, () => {",
+                  "    try { assertion(); } catch (error) { failed = true; throw error; }",
+                  "  });",
+                  "  if (failed) {",
+                  "    pm.execution.setNextRequest(null);",
+                  "    throw new Error('Simulation stopped: ' + name + '. Inspect the last response before retrying.');",
+                  "  }",
+                  "}",
+                  "const state = pm.collectionVariables;",
+                  "check('HTTP 200', () => pm.expect(pm.response.code).to.equal(200));",
+                  "check('USD currency and starting balance remain isolated', () => {",
+                  "  pm.expect(pm.response.json().currency).to.equal('USD');",
+                  "  pm.expect(pm.response.json().balanceMinor).to.equal(state.get('sim_charlieStart'));",
+                  "  pm.expect(pm.response.json().outstandingReceivableMinor).to.equal('0');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "id": "056601a2-56d7-5615-b19d-c307aa398387",
+          "name": "35. Verify journal and visualize the simulation",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/wallets/{{aliceUserId}}/ledger?limit=100&offset=0",
+            "description": "Open the Visualize response tab to see Alice's balance/receivable checkpoints. Assertions inspect current-run ledger references, not older simulation history."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "function check(name, assertion) {",
+                  "  let failed = false;",
+                  "  pm.test(name, () => {",
+                  "    try { assertion(); } catch (error) { failed = true; throw error; }",
+                  "  });",
+                  "  if (failed) {",
+                  "    pm.execution.setNextRequest(null);",
+                  "    throw new Error('Simulation stopped: ' + name + '. Inspect the last response before retrying.');",
+                  "  }",
+                  "}",
+                  "const state = pm.collectionVariables;",
+                  "check('HTTP 200', () => pm.expect(pm.response.code).to.equal(200));",
+                  "const entries = pm.response.json().entries;",
+                  "const topupId = state.get('sim_topupId');",
+                  "const transfers = ['sim_spendTransferId', 'sim_recoveryTransferId', 'sim_restoreTransferId'].map(k => state.get(k));",
+                  "const runEntries = entries.filter(e => e.referenceId === topupId || transfers.includes(e.referenceId) ||",
+                  "  (e.referenceType === 'refund' && e.referenceId.startsWith('[\"' + topupId + '\",')));",
+                  "const total = rows => rows.reduce((sum, e) => sum + BigInt(e.amountMinor), 0n).toString();",
+                  "check('Exactly one top-up credit despite duplicate deliveries', () => {",
+                  "  const credits = runEntries.filter(e => e.referenceType === 'topup');",
+                  "  pm.expect(credits.length).to.equal(1); pm.expect(total(credits)).to.equal('10000');",
+                  "});",
+                  "check('Full refunds account for all 10000, including receivable shortfall', () => {",
+                  "  const refunds = runEntries.filter(e => e.referenceType === 'refund');",
+                  "  pm.expect(refunds.length).to.equal(4); pm.expect(total(refunds)).to.equal('10000');",
+                  "  pm.expect(total(refunds.filter(e => e.movementType === 'receivable'))).to.equal('3000');",
+                  "});",
+                  "check('Debt recovery credits receivable exactly once', () => {",
+                  "  const debt = runEntries.filter(e => e.movementType === 'debt_recovery');",
+                  "  pm.expect(debt.length).to.equal(1); pm.expect(total(debt)).to.equal('3000');",
+                  "});",
+                  "check('Nine NGN ledger movements for this run; failed/replayed requests add none', () => {",
+                  "  pm.expect(runEntries.length).to.equal(9);",
+                  "  runEntries.forEach(e => { pm.expect(e.currency).to.equal('NGN'); pm.expect(e.amountMinor).to.match(/^\\d+$/); });",
+                  "});",
+                  "const stages = [ ['start', 'Starting balances'], ['credited', '10000 top-up − 3000 early refund'],",
+                  "  ['spent', 'Exactly one competing transfer'], ['receivable', '5000 refund after spending'],",
+                  "  ['recovered', 'Incoming 4000 clears receivable'], ['restored', 'Transfer funds returned; final refund'] ].map(([key, label]) => {",
+                  "  const wallet = JSON.parse(state.get('sim_checkpoint_' + key));",
+                  "  return { label, balance: wallet.balanceMinor, debt: wallet.outstandingReceivableMinor };",
+                  "});",
+                  "pm.visualizer.set(`<!doctype html><html><head><style>",
+                  "body{font:15px system-ui,sans-serif;color:#dbe6ef;background:#101923;padding:24px}",
+                  "h1{font-size:26px;color:#67e8bd}small{color:#9ab0c3}table{border-collapse:collapse;width:100%;margin:22px 0}",
+                  "th,td{text-align:left;border-bottom:1px solid #304355;padding:12px}th{color:#8bd4ff}",
+                  ".badge{display:inline-block;padding:6px 12px;background:#164837;color:#9af5cf;border-radius:8px}",
+                  "code{color:#a9c8e0}p{line-height:1.6}</style></head><body>",
+                  "<span class=\"badge\">SIMULATION COMPLETE</span><h1>LedgerPay wallet and payments</h1>",
+                  "<p>All displayed amounts are NGN minor units (kobo). Alice and Bob finish at their original available balances; outstanding receivable is zero.</p>",
+                  "<table><thead><tr><th>Alice checkpoint</th><th>Available</th><th>Receivable</th></tr></thead>",
+                  "<tbody>{{#each stages}}<tr><td>{{label}}</td><td>{{balance}}</td><td>{{debt}}</td></tr>{{/each}}</tbody></table>",
+                  "<p>Bob restored to <strong>{{bob}}</strong> NGN minor units. Charlie unchanged at <strong>{{charlie}}</strong> USD minor units.</p>",
+                  "<p>Verified: one success credit, full refund accounting, one receivable recovery and nine ledger movements. Financial history remains immutable.</p>",
+                  "<small>Run <code>{{runId}}</code>. This HTTP simulation complements the deterministic PostgreSQL integration tests.</small>",
+                  "</body></html>`, { stages, bob: state.get('sim_bobStart'), charlie: state.get('sim_charlieStart'), runId: state.get('sim_runId') });",
+                  "state.set('sim_completedRunId', state.get('sim_runId'));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "event": [
+    {
+      "listen": "prerequest",
+      "script": {
+        "type": "text/javascript",
+        "exec": [
+          "if (pm.info.requestName !== '01. Liveness — initialize a new simulation' && !pm.collectionVariables.get('sim_runId')) {",
+          "  pm.test('Simulation configuration is valid', () => { throw new Error('Start with request 01 and run the entire collection in order.'); });",
+          "  pm.execution.setNextRequest(null); pm.execution.skipRequest();",
+          "}"
+        ]
+      }
+    }
+  ]
+}

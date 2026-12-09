@@ -5,7 +5,7 @@ beforeEach(async () => reset(pool));
 afterAll(async () => pool.end());
 test('migrations are repeatable, serialized and reject changed applied checksums', async () => {
   await Promise.all([migrate(pool), migrate(pool)]);
-  expect((await pool.query('SELECT * FROM schema_migrations')).rowCount).toBe(2);
+  expect((await pool.query('SELECT * FROM schema_migrations')).rowCount).toBe(3);
   await pool.query("UPDATE schema_migrations SET checksum='changed' WHERE name='001_initial.sql'");
   await expect(migrate(pool)).rejects.toThrow('Migration checksum changed');
 });
