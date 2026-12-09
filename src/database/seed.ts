@@ -1,4 +1,3 @@
-import { randomUUID } from 'node:crypto';
 import type { Pool } from 'pg';
 import { transaction } from './transaction';
 import { findWallet, lockWallets, post, recoverDebt, settlement } from '../modules/ledger';
@@ -14,24 +13,35 @@ export async function seed(pool: Pool, funded = true) {
     for (const currency of ['NGN', 'USD'] as const)
       await client.query(
         "INSERT INTO accounts(id,currency,kind) VALUES($1,$2,'settlement') ON CONFLICT DO NOTHING",
-        [randomUUID(), currency],
+        [
+          currency === 'NGN'
+            ? '00000000-0000-4000-8000-000000000001'
+            : '00000000-0000-4000-8000-000000000002',
+          currency,
+        ],
       );
-    for (const [name, userId] of Object.entries(USERS)) {
+    for (const [index, [name, userId]] of Object.entries(USERS).entries()) {
+      const suffix = String(index + 1).padStart(12, '0');
       const currency: Currency = name === 'charlie' ? 'USD' : 'NGN';
       await client.query('INSERT INTO users(id,name) VALUES($1,$2) ON CONFLICT DO NOTHING', [
         userId,
-        name,
+        name[0]!.toUpperCase() + name.slice(1),
       ]);
       for (const kind of ['wallet', 'receivable'])
         await client.query(
           'INSERT INTO accounts(id,currency,kind,owner_id) VALUES($1,$2,$3,$4) ON CONFLICT DO NOTHING',
-          [randomUUID(), currency, kind, userId],
+          [
+            `${kind === 'wallet' ? '10000000' : '20000000'}-0000-4000-8000-${suffix}`,
+            currency,
+            kind,
+            userId,
+          ],
         );
       await client.query(
         `INSERT INTO wallets(id,user_id,currency,account_id,receivable_account_id)
         SELECT $1,$2,$3,a.id,r.id FROM accounts a,accounts r
         WHERE a.owner_id=$2 AND a.kind='wallet' AND r.owner_id=$2 AND r.kind='receivable' ON CONFLICT DO NOTHING`,
-        [randomUUID(), userId, currency],
+        [`30000000-0000-4000-8000-${suffix}`, userId, currency],
       );
     }
     if (funded) {

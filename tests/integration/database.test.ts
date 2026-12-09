@@ -26,3 +26,23 @@ test('cleanup refuses development databases and aliases of the configured develo
     else process.env.DATABASE_URL = development;
   }
 });
+
+test('fresh seed identities are deterministic for users, wallets, accounts and currencies', async () => {
+  const wallets = await pool.query<{
+    id: string;
+    account_id: string;
+    receivable_account_id: string;
+    currency: string;
+  }>('SELECT id,account_id,receivable_account_id,currency FROM wallets ORDER BY user_id');
+  expect(wallets.rows[0]).toEqual({
+    id: '30000000-0000-4000-8000-000000000001',
+    account_id: '10000000-0000-4000-8000-000000000001',
+    receivable_account_id: '20000000-0000-4000-8000-000000000001',
+    currency: 'NGN',
+  });
+  expect(wallets.rows[2]!.currency).toBe('USD');
+  expect(
+    (await pool.query("SELECT id FROM accounts WHERE kind='settlement' AND currency='NGN'")).rows[0]
+      .id,
+  ).toBe('00000000-0000-4000-8000-000000000001');
+});

@@ -9,8 +9,8 @@ Local verification performed on **2026-12-09 (Asia/Karachi)** with Node **22.23.
 | `node dist/scripts/migrate.js`                                                                | Passed; compiled migration assets resolve correctly                                                                                                                                                        |
 | Manual journal audit                                                                          | Passed: zero currency imbalances, negative wallets/receivables, unmatched success credits, refund-total mismatches or incomplete idempotency records                                                       |
 | Development seed                                                                              | Passed; repeated seed produces no extra funding; integration test asserts this                                                                                                                             |
-| `npm test`                                                                                    | **77 passed, 0 failed, 0 skipped**, 5 suites                                                                                                                                                               |
-| `npm run test:coverage`                                                                       | **77 passed, 0 failed**, 5 suites; measured coverage below                                                                                                                                                 |
+| `npm test`                                                                                    | **78 passed, 0 failed, 0 skipped**, 5 suites                                                                                                                                                               |
+| `npm run test:coverage`                                                                       | **78 passed, 0 failed**, 5 suites; measured coverage below                                                                                                                                                 |
 | `npm run lint`                                                                                | Passed                                                                                                                                                                                                     |
 | `npm run format:check`                                                                        | Passed                                                                                                                                                                                                     |
 | `npm run typecheck`                                                                           | Passed for application and test TypeScript                                                                                                                                                                 |
@@ -31,8 +31,8 @@ Local verification performed on **2026-12-09 (Asia/Karachi)** with Node **22.23.
 
 | Metric     | Coverage   |
 | ---------- | ---------- |
-| Statements | **97.75%** |
-| Branches   | **94.73%** |
+| Statements | **97.95%** |
+| Branches   | **95.30%** |
 | Functions  | **97.50%** |
 | Lines      | **98.48%** |
 
