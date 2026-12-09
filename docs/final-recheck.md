@@ -70,7 +70,7 @@ Assertions verify one credit per payment, full refund totals, one transfer movem
 
 The collection still passes its official Postman v2.1 schema. No backend financial source or dependency change was required in this follow-up. The extra eight Jest tests are seven collection control-flow checks and one real PostgreSQL mixed workload; historical 109-test audit/CI figures remain evidence of the earlier version.
 
-Hosted follow-up execution is recorded through the [GitHub workflow runs](https://github.com/alisafdar35/LedgerPay/actions/workflows/ci.yml); the published follow-up commit must finish successfully before CI verification is considered complete. The earlier passing hosted runs remain documented in [github-actions.md](github-actions.md).
+Hosted follow-up verification **passed** for commit `95f22c67ae77af537e8ce08ab7c6b99fa6cd175c`: [actual GitHub run](https://github.com/alisafdar35/LedgerPay/actions/runs/48427135953). Downloaded artifact `coverage-48427135953-1` confirms **117 passed, 0 failed, 0 skipped**, nine suites, and **98.56% line / 98.07% statement / 97.64% function / 95.74% branch** coverage. Every named check and artifact upload passed. The earlier 109-test hosted runs remain historical evidence in [github-actions.md](github-actions.md).
 
 ## Remaining boundaries
 
